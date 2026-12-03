@@ -92,6 +92,8 @@ export interface BarItem {
   display?: string;
   /** ツールチップに足す行 */
   extra?: [string, string][];
+  /** 棒の色 (省略時は --bar) */
+  color?: string;
 }
 
 export function barList(
@@ -109,6 +111,8 @@ export function barList(
     const v = item.value ?? 0;
     fill.style.width = `${(v / max) * 100}%`;
     if (opts.highlightTop && v > 0 && v === top) fill.classList.add("bars__fill--top");
+    if (item.color) fill.style.background = item.color;
+    if (v === 0) fill.hidden = true; // 0 は棒を出さない (数字だけ)
     track.appendChild(fill);
     const display = item.display ?? (item.value === null ? "—" : fmtInt(item.value));
     row.append(el("div", "bars__label", item.label), track, el("div", "bars__value", display));
@@ -169,6 +173,59 @@ export function stackedBars(rows: StackRow[], levels: Level[], tooltip: Tooltip)
     line.append(el("div", "stack__label", row.label), bar, el("div", "stack__n", `n=${fmtInt(total)}`));
     wrap.appendChild(line);
   }
+  return wrap;
+}
+
+// ============================================================
+// クロス表 (ヒートマップ)
+// ============================================================
+
+/**
+ * 行 × 列の人数を色の濃さで表す。セルには人数を必ず書く (色だけに頼らない)。
+ * diagonal を true にすると、行と列が同じ値のセル (変わらなかった人) を枠で示す。
+ */
+export function heatmap(
+  rowLabels: string[],
+  colLabels: string[],
+  matrix: number[][],
+  tooltip: Tooltip,
+  opts: { rowTitle: string; colTitle: string; diagonal?: boolean },
+): HTMLElement {
+  const max = Math.max(1, ...matrix.flat());
+  const total = matrix.flat().reduce((a, b) => a + b, 0);
+  const wrap = el("div", "heat-scroll");
+  const table = el("table", "heat");
+  const head = el("thead");
+  const titleRow = el("tr");
+  titleRow.append(el("th", "heat__corner"), Object.assign(el("th", "heat__axis", opts.colTitle), { colSpan: colLabels.length }));
+  const colRow = el("tr");
+  colRow.appendChild(el("th", "heat__axis heat__axis--row", opts.rowTitle));
+  for (const c of colLabels) colRow.appendChild(Object.assign(el("th", "heat__col", c), { scope: "col" }));
+  head.append(titleRow, colRow);
+  table.appendChild(head);
+
+  const body = el("tbody");
+  matrix.forEach((cells, i) => {
+    const tr = el("tr");
+    tr.appendChild(Object.assign(el("th", "heat__row", rowLabels[i]), { scope: "row" }));
+    cells.forEach((n, j) => {
+      const td = el("td", "heat__cell", n === 0 ? "" : fmtInt(n));
+      if (n > 0) {
+        const step = Math.min(5, Math.max(1, Math.ceil((n / max) * 5)));
+        td.style.background = `var(--seq-${step})`;
+        td.style.color = `var(--seq-ink-${step})`;
+      }
+      if (opts.diagonal && i === j) td.classList.add("heat__cell--diag");
+      tooltip.attach(td, () => [
+        `${opts.rowTitle}「${rowLabels[i]}」→ ${opts.colTitle}「${colLabels[j]}」`,
+        [["人数", `${fmtInt(n)}人 (${fmtPct(n, total)})`]],
+      ]);
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  wrap.appendChild(table);
   return wrap;
 }
 

@@ -2,8 +2,8 @@
  * 管理画面 (/admin) のエントリポイント。
  *
  * factor-map-db (D1) にたまった回答を集計して表示する。データは factor-map-api の
- * GET /api/v1/admin/summary から取り、自動更新が ON の間は 60 秒ごとに取り直す
- * (タブが裏にある間は止め、表に戻ったらすぐ取り直す)。
+ * GET /api/v1/admin/summary から取り、自動更新が ON の間は 3 時間ごとに取り直す
+ * (タブが裏にある間は止め、表に戻ったときに前回から 3 時間たっていれば取り直す)。
  *
  * 診断画面 (index.html) とは別のエントリで、診断の画面遷移には関わらない。
  */
@@ -15,26 +15,23 @@ import {
   loadToken,
   saveToken,
   type AdminSummary,
-  type PrePost,
+  type PairedGroup,
 } from "./adminApi";
 import { barList, el, fmtInt, fmtPct, lineChart, stackedBars, Tooltip, type Level } from "./charts";
-import {
-  AGE_OPTIONS,
-  AGREE_OPTIONS,
-  CAUSE_OPTIONS,
-  EXPLAIN_OPTIONS,
-  FREQUENCY_OPTIONS,
-  UNDERSTAND_OPTIONS,
-  type Option,
-} from "@/store/surveyStore";
+import { prePostSection } from "./prePost";
+import { AGE_OPTIONS, AGREE_OPTIONS, CAUSE_OPTIONS, FREQUENCY_OPTIONS, type Option } from "@/store/surveyStore";
 
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 3 * 60 * 60 * 1000; // 3 時間
 const PREF_KEY = "moyamoya.adminPrefs";
 
 interface Prefs {
   includeTest: boolean;
   auto: boolean;
+  /** 事前 ⇔ 事後の比較の対象 */
+  ppGroup: PairedGroup;
 }
+
+const DEFAULT_PREFS: Prefs = { includeTest: false, auto: true, ppGroup: "all" };
 
 interface Labels {
   categories: Map<number, string>;
@@ -49,6 +46,8 @@ let token: string | null = loadToken();
 let timer: number | undefined;
 let loading = false;
 let last: AdminSummary | null = null;
+/** 最後に取れた時刻 (ミリ秒)。自動更新の間隔はここから数える */
+let fetchedAt = 0;
 
 // ============================================================
 // 起動
@@ -61,7 +60,10 @@ void (async () => {
 })();
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && token && prefs.auto) void refresh();
+  if (document.hidden || !token || !prefs.auto) return;
+  // 裏にある間にタイマーが止められていることがあるので、表に戻ったら間隔を測り直す
+  if (Date.now() - fetchedAt >= REFRESH_MS) void refresh();
+  else scheduleNext();
 });
 
 async function loadLabels(): Promise<Labels> {
@@ -82,9 +84,9 @@ async function loadLabels(): Promise<Labels> {
 
 function loadPrefs(): Prefs {
   try {
-    return { includeTest: false, auto: true, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") };
+    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREF_KEY) ?? "{}") };
   } catch {
-    return { includeTest: false, auto: true };
+    return { ...DEFAULT_PREFS };
   }
 }
 
@@ -154,10 +156,10 @@ function showDashboard(): void {
       savePrefs();
       void refresh();
     }),
-    checkbox("自動更新 (60秒)", prefs.auto, (v) => {
+    checkbox("自動更新 (3時間ごと)", prefs.auto, (v) => {
       prefs.auto = v;
       savePrefs();
-      if (v) void refresh();
+      if (v) scheduleNext();
       else stopTimer();
     }),
   );
@@ -199,7 +201,9 @@ function stopTimer(): void {
 
 function scheduleNext(): void {
   stopTimer();
-  if (prefs.auto && token) timer = window.setTimeout(() => void refresh(), REFRESH_MS);
+  if (!prefs.auto || !token) return;
+  const wait = Math.max(0, fetchedAt + REFRESH_MS - Date.now());
+  timer = window.setTimeout(() => void refresh(), wait);
 }
 
 async function refresh(): Promise<void> {
@@ -212,6 +216,7 @@ async function refresh(): Promise<void> {
   statusText.textContent = last ? `${statusLine(last)}（更新中…）` : "読み込み中…";
   try {
     last = await fetchSummary(token, prefs.includeTest);
+    fetchedAt = Date.now();
     errorBanner.hidden = true;
     render(last);
     statusText.textContent = statusLine(last);
@@ -273,8 +278,13 @@ function render(s: AdminSummary): void {
     card("日別の件数（日本時間・直近30日）", "各段階に進んだ日で数えています。", daily(s), "wide"),
     card("メインの分類（診断の1位）", `診断まで進んだ ${fmtInt(s.totals.answered)} 人。うち「もやもや低め」${fmtInt(s.low_moyamoya)} 人。`, mainCategories(s)),
     card("分類ごとの平均スコア（0〜100）", "診断まで進んだ人の平均。", avgScores(s)),
-    card("事前 → 事後の変化（平均・5段階）", "事後アンケートまで答えた人だけで比べています。", prePost(s.pre_post), "wide"),
-    card("回答の分布", "左ほど否定的・少ない、右ほど肯定的・多い。", distributions(s), "wide"),
+    card(
+      "事前 ⇔ 事後の比較",
+      "事前・事後の両方に答えた同じ人どうしで比べています（5段階。5 が肯定的）。",
+      prePost(s),
+      "wide",
+    ),
+    card("そのほかの回答の分布", "左ほど少ない・否定的、右ほど多い・肯定的。", distributions(s), "wide"),
     card("事前：もやもやの原因（複数選択）", `事前アンケートに答えた ${fmtInt(s.totals.started)} 人。`, causes(s)),
     card("年代", undefined, ages(s)),
     card("よく出るタイプ（上位10）", undefined, types(s), "wide"),
@@ -371,43 +381,16 @@ function avgScores(s: AdminSummary): HTMLElement {
   );
 }
 
-function prePost(rows: PrePost[]): HTMLElement {
-  if (rows.length === 0) return el("p", "empty", "事後アンケートまで答えた人はまだいません。");
-  const table = el("table", "data-table data-table--prepost");
-  const head = el("tr");
-  for (const h of ["群", "人数", "項目", "事前", "事後", "差"]) head.appendChild(el("th", undefined, h));
-  table.appendChild(el("thead")).appendChild(head);
-  const body = el("tbody");
-  for (const r of rows) {
-    const items: [string, number | null, number | null][] = [
-      ["説明できる", r.pre_explain, r.post_explain],
-      ["つながりが分かる", r.pre_relation, r.post_relation],
-    ];
-    items.forEach(([name, pre, post], i) => {
-      const tr = el("tr");
-      if (i === 0) {
-        const g = el("th", undefined, `${r.group}群`);
-        g.rowSpan = items.length;
-        const n = el("td", "num", fmtInt(r.n));
-        n.rowSpan = items.length;
-        tr.append(g, n);
-      }
-      const diff = pre !== null && post !== null ? post - pre : null;
-      const diffCell = el("td", "num", diff === null ? "—" : `${diff > 0 ? "▲ +" : diff < 0 ? "▼ " : "± "}${diff.toFixed(2)}`);
-      if (diff !== null && diff !== 0) diffCell.classList.add(diff > 0 ? "delta--up" : "delta--down");
-      tr.append(
-        el("td", undefined, name),
-        el("td", "num", pre?.toFixed(2) ?? "—"),
-        el("td", "num", post?.toFixed(2) ?? "—"),
-        diffCell,
-      );
-      body.appendChild(tr);
-    });
+function prePost(s: AdminSummary): HTMLElement {
+  if (!s.pre_post_detail) {
+    return el("p", "empty", "factor-map-api が古いため表示できません。API を最新にデプロイしてください。");
   }
-  table.appendChild(body);
-  const wrap = el("div", "table-scroll");
-  wrap.appendChild(table);
-  return wrap;
+  return prePostSection(s.pre_post_detail, prefs.ppGroup, (g) => {
+    prefs.ppGroup = g;
+    savePrefs();
+    if (last) render(last);
+    content.querySelector<HTMLInputElement>(`input[name="pp-group"][value="${g}"]`)?.focus();
+  }, tooltip);
 }
 
 /** 選択肢 → 色。options は「左 (薄い) → 右 (濃い)」の順に渡す */
@@ -439,8 +422,6 @@ function distributions(s: AdminSummary): HTMLElement {
   const wrap = el("div", "dists");
   wrap.append(
     group("もやもやの頻度（事前）", [...FREQUENCY_OPTIONS].reverse(), [["事前", "pre_frequency"]], [1, 2, 4, 5]),
-    group("もやもやを説明できる", ascending(EXPLAIN_OPTIONS), [["事前", "pre_explain"], ["事後", "post_explain"]]),
-    group("要因のつながりが分かる", ascending(UNDERSTAND_OPTIONS), [["事前", "pre_relation"], ["事後", "post_relation"]]),
     group("結果の受け止め（事後・A群のみ）", ascending(AGREE_OPTIONS), [["当てはまる", "post_fit"], ["気づきがあった", "post_discovery"]]),
   );
   return wrap;

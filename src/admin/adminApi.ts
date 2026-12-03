@@ -31,6 +31,41 @@ export interface PrePost {
   post_relation: number | null;
 }
 
+/** 1 項目分の事前・事後の比較 (事前・事後の両方に答えた同じ人どうし) */
+export interface PairedItem {
+  n: number;
+  pre_mean: number | null;
+  post_mean: number | null;
+  change_mean: number | null;
+  change_sd: number | null;
+  /** 平均の変化の 95% 信頼区間 */
+  ci_low: number | null;
+  ci_high: number | null;
+  /** 効果量 dz */
+  effect_size: number | null;
+  improved: number;
+  same: number;
+  worsened: number;
+  /** 変化の幅 ("-4"〜"4") → 人数 */
+  change_hist: Record<string, number>;
+  /** matrix[事前-1][事後-1] = 人数 */
+  matrix: number[][];
+  pre_dist: number[];
+  post_dist: number[];
+}
+
+export type PairedKey = "explain" | "relation";
+export type PairedGroup = "all" | "A" | "B";
+
+type PairedBrief = Pick<PairedItem, "n" | "pre_mean" | "post_mean" | "change_mean">;
+
+export interface PairedBlock {
+  n: number;
+  items: Record<PairedKey, PairedItem>;
+  /** age_group が null の行は、年代を選ばなかった人 */
+  by_age: ({ age_group: string | null } & Record<PairedKey, PairedBrief>)[];
+}
+
 export interface AdminComment {
   post_at: string;
   group: "A" | "B";
@@ -54,6 +89,8 @@ export interface AdminSummary {
   /** 項目 → (回答値 → 件数)。回答値は文字列 ("1"〜"5"、年代は "20s" など) */
   distributions: Record<string, Record<string, number>>;
   pre_post: PrePost[];
+  /** API が古いと無い */
+  pre_post_detail?: Record<PairedGroup, PairedBlock>;
   comments: AdminComment[];
 }
 

@@ -25,6 +25,11 @@
   --series-2: #f47230;
   --series-3: #00b894;
 
+  /* 変化の向き (上がった / 変わらない / 下がった) */
+  --pos: #257de0;
+  --zero: #a3a3a3;
+  --neg: #ec4647;
+
   /* 横棒 */
   --bar: #257de0;
   --bar-top: #0f4a96;
@@ -66,6 +71,9 @@
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
+    --pos: #338ced;
+    --zero: #6b6b6b;
+    --neg: #eb6263;
     --bar: #338ced;
     --bar-top: #9dc8f7;
     --track: #262626;
@@ -442,6 +450,10 @@ body {
 .table-scroll {
   overflow-x: auto;
 }
+.table-scroll th,
+.table-scroll td {
+  white-space: nowrap;
+}
 .table-view .data-table {
   margin-top: 8px;
 }
@@ -473,6 +485,159 @@ body {
 .delta--down {
   color: var(--down);
   font-weight: 600;
+}
+
+/* ---------------------------------------------------------- 事前 ⇔ 事後 */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.segmented__legend {
+  float: left;
+  margin-right: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.segmented__option {
+  position: relative;
+}
+.segmented__option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.segmented__option span {
+  display: inline-block;
+  padding: 6px 14px;
+  min-height: 36px;
+  line-height: 24px;
+  border: 1px solid var(--axis);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.segmented__option input:checked + span {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--surface);
+  font-weight: 600;
+}
+.segmented__option input:checked + span::before {
+  content: "✓ ";
+}
+.segmented__option input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.pp__caution {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--track);
+  font-size: 13px;
+}
+.pp-item {
+  border-top: 1px solid var(--grid);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.pp-item:first-of-type {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.pp-item__title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.pp-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.pp-stat {
+  background: var(--page);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.pp-stat__label,
+.pp-stat__sub {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.pp-stat__value {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.pp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px 28px;
+}
+@media (max-width: 760px) {
+  .pp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pp-sub {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-weight: 600;
+}
+.pp-sub ~ .pp-sub {
+  margin-top: 16px;
+}
+.pp-note {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------- クロス表 */
+.heat-scroll {
+  overflow-x: auto;
+}
+.heat {
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.heat th {
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 2px 6px;
+}
+.heat__axis {
+  text-align: center;
+  font-size: 12px;
+}
+.heat__axis--row {
+  text-align: right;
+}
+.heat__row {
+  text-align: right;
+}
+.heat__cell {
+  width: 52px;
+  height: 40px;
+  text-align: center;
+  background: var(--track);
+  border-radius: 4px;
+}
+.heat__cell--diag {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
 }
 
 /* ---------------------------------------------------------- 感想 */
