@@ -306,7 +306,7 @@ function card(title: string, note: string | undefined, body: HTMLElement, size?:
 
 function kpis(s: AdminSummary): HTMLElement {
   const t = s.totals;
-  const hasB = s.by_group.B.started > 0;
+  const hasB = usesGroupB(s);
   const split = (k: keyof typeof t) => (hasB ? `A群 ${fmtInt(s.by_group.A[k])} ／ B群 ${fmtInt(s.by_group.B[k])}` : "");
   const row = el("div", "kpis");
   const tile = (label: string, value: string, sub: string) => {
@@ -390,7 +390,15 @@ function prePost(s: AdminSummary): HTMLElement {
     savePrefs();
     if (last) render(last);
     content.querySelector<HTMLInputElement>(`input[name="pp-group"][value="${g}"]`)?.focus();
-  }, tooltip);
+  }, tooltip, usesGroupB(s));
+}
+
+/**
+ * B群 (比較群) を使っているか。今は使わない運用 (API の ENABLE_GROUP_B=false) なので、
+ * B群のデータが 1 件もない間は A群・B群の表示をすべて隠す。
+ */
+function usesGroupB(s: AdminSummary): boolean {
+  return s.by_group.B.started > 0;
 }
 
 /** 選択肢 → 色。options は「左 (薄い) → 右 (濃い)」の順に渡す */
@@ -422,7 +430,7 @@ function distributions(s: AdminSummary): HTMLElement {
   const wrap = el("div", "dists");
   wrap.append(
     group("もやもやの頻度（事前）", [...FREQUENCY_OPTIONS].reverse(), [["事前", "pre_frequency"]], [1, 2, 4, 5]),
-    group("結果の受け止め（事後・A群のみ）", ascending(AGREE_OPTIONS), [["当てはまる", "post_fit"], ["気づきがあった", "post_discovery"]]),
+    group(usesGroupB(s) ? "結果の受け止め（事後・A群のみ）" : "結果の受け止め（事後）", ascending(AGREE_OPTIONS), [["当てはまる", "post_fit"], ["気づきがあった", "post_discovery"]]),
   );
   return wrap;
 }
@@ -474,7 +482,7 @@ function comments(s: AdminSummary): HTMLElement {
     const li = el("li", "comment");
     const meta = el("div", "comment__meta");
     const type = c.result_type_id ? typeName(c.result_type_id) || c.result_type_id : "—";
-    meta.textContent = `${fmtTime(c.post_at)}　${c.group}群　タイプ: ${type}`;
+    meta.textContent = [fmtTime(c.post_at), usesGroupB(s) ? `${c.group}群` : "", `タイプ: ${type}`].filter(Boolean).join("　");
     // 本文は利用者の入力なので textContent で入れる (HTML として解釈させない)
     li.append(meta, el("p", "comment__body", c.comment));
     list.appendChild(li);

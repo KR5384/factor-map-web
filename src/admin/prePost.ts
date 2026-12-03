@@ -48,30 +48,20 @@ function deltaText(v: number | null): string {
   return `${v > 0 ? "▲ " : v < 0 ? "▼ " : ""}${fmtDelta(v)}`;
 }
 
+/**
+ * hasB が false (B群を使っていない) の間は、対象の切り替えを出さず全体だけを表示する。
+ */
 export function prePostSection(
   detail: Record<PairedGroup, PairedBlock>,
-  group: PairedGroup,
+  selected: PairedGroup,
   onGroup: (g: PairedGroup) => void,
   tooltip: Tooltip,
+  hasB: boolean,
 ): HTMLElement {
   const wrap = el("div", "pp");
+  const group: PairedGroup = hasB ? selected : "all";
   const block = detail[group];
-
-  // 対象の切り替え
-  const switcher = el("fieldset", "segmented");
-  switcher.appendChild(el("legend", "segmented__legend", "対象"));
-  for (const g of GROUPS) {
-    const label = el("label", "segmented__option");
-    const input = el("input");
-    input.type = "radio";
-    input.name = "pp-group";
-    input.value = g.key;
-    input.checked = g.key === group;
-    input.addEventListener("change", () => input.checked && onGroup(g.key));
-    label.append(input, el("span", undefined, `${g.label}（${fmtInt(detail[g.key].n)}人）`));
-    switcher.appendChild(label);
-  }
-  wrap.appendChild(switcher);
+  if (hasB) wrap.appendChild(groupSwitcher(detail, group, onGroup));
 
   if (block.n === 0) {
     wrap.appendChild(el("p", "empty", "事後アンケートまで答えた人はまだいません。"));
@@ -85,9 +75,30 @@ export function prePostSection(
 
   for (const item of ITEMS) wrap.appendChild(itemBlock(item, block.items[item.key], tooltip));
 
-  if (detail.A.n > 0 && detail.B.n > 0) wrap.appendChild(groupComparison(detail));
+  if (hasB && detail.A.n > 0 && detail.B.n > 0) wrap.appendChild(groupComparison(detail));
   wrap.appendChild(byAge(block));
   return wrap;
+}
+
+function groupSwitcher(
+  detail: Record<PairedGroup, PairedBlock>,
+  group: PairedGroup,
+  onGroup: (g: PairedGroup) => void,
+): HTMLElement {
+  const switcher = el("fieldset", "segmented");
+  switcher.appendChild(el("legend", "segmented__legend", "対象"));
+  for (const g of GROUPS) {
+    const label = el("label", "segmented__option");
+    const input = el("input");
+    input.type = "radio";
+    input.name = "pp-group";
+    input.value = g.key;
+    input.checked = g.key === group;
+    input.addEventListener("change", () => input.checked && onGroup(g.key));
+    label.append(input, el("span", undefined, `${g.label}（${fmtInt(detail[g.key].n)}人）`));
+    switcher.appendChild(label);
+  }
+  return switcher;
 }
 
 // ------------------------------------------------------------ 1 項目分
