@@ -59,6 +59,18 @@ export interface CreateQuestionsViewOptions {
   questions: QuestionDef[];
   /** 必須チェックを満たしたときに診断結果画面へ遷移するコールバック。 */
   onNavigateToResult: () => void;
+  /** 途中にはさむ画面 (診断途中の Tips)。省略時ははさまない。 */
+  interlude?: QuestionsInterlude;
+}
+
+/**
+ * 質問の途中にはさむ画面。afterIndex 問目で「次へ」を押したとき、shouldShow() が true なら
+ * 次の質問へ進む前に show() を呼ぶ。show() は画面を container に描き、終わったら done() を呼ぶ。
+ */
+export interface QuestionsInterlude {
+  afterIndex: number;
+  shouldShow(): boolean;
+  show(container: HTMLElement, done: () => void): void;
 }
 
 // ============================================================
@@ -75,7 +87,7 @@ export interface CreateQuestionsViewOptions {
 export function createQuestionsView(
   options: CreateQuestionsViewOptions,
 ): QuestionsView {
-  const { container, store, questions, onNavigateToResult } = options;
+  const { container, store, questions, onNavigateToResult, interlude } = options;
 
   // 「診断する」で未回答一覧が非空だった場合に強調すべき質問IDの集合 (Req 8.4)。
   // 次に render するときに該当質問であれば強調表示に用いる。
@@ -288,6 +300,13 @@ export function createQuestionsView(
       nextButton.disabled = !answered;
       if (!answered) nextButton.setAttribute("aria-describedby", hintId);
       nextButton.addEventListener("click", () => {
+        if (interlude && index === interlude.afterIndex && interlude.shouldShow()) {
+          interlude.show(container, () => {
+            store.gotoNext();
+            render({ kind: "heading" });
+          });
+          return;
+        }
         store.gotoNext();
         render({ kind: "heading" });
       });

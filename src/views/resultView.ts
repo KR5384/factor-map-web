@@ -31,7 +31,7 @@ import type {
 import { STORAGE_KEY } from "@/models/types";
 import type { FactorMeta } from "@/engine/diagnose";
 import type { DiagnosisStore } from "@/store/diagnosisStore";
-import type { ApiClient } from "@/api/apiClient";
+import type { ApiClient, TipsRecord } from "@/api/apiClient";
 import {
   categoryIdOfFactor,
   toDiagnosisResult,
@@ -75,6 +75,8 @@ export interface ResultViewDeps {
   mapRenderer: MapRenderer;
   /** API-01 で発行された診断ID。 */
   getDiagnosisId: () => string | undefined;
+  /** 診断途中の Tips で見せたもの (API-02 で一緒に送る)。Tips を出していなければ undefined。 */
+  getTips?: () => TipsRecord | undefined;
   /** 事後アンケート画面への遷移。 */
   navigateToPostSurvey: () => void;
   /** 最初からやり直す (トップ画面へ)。 */
@@ -413,7 +415,7 @@ export function createResultView(
       renderLoading(container);
 
       // バックエンドで採点する (API-02)。同じ回答の再送信には保存済みの結果が返る。
-      const res = await apiClient.postDiagnosis({ diagnosisId, answers });
+      const res = await apiClient.postDiagnosis({ diagnosisId, answers, tips: deps.getTips?.() });
       if (!res.ok) {
         renderMessage(
           container,
