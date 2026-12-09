@@ -26,8 +26,7 @@ import { createDiagnosisStore } from "@/store/diagnosisStore";
 import type { Group } from "@/store/surveyStore";
 import type { FactorMeta } from "@/engine/diagnose";
 import { createErrorHandler } from "@/api/errorHandler";
-import { createApiClient, type HiddenMapResponse, type TipsRecord, type TipsVariant } from "@/api/apiClient";
-import { renderTipsLoading, renderTipsView, TIPS_AFTER_QUESTION } from "@/views/tipsView";
+import { createApiClient } from "@/api/apiClient";
 import { isFactorOrderValid } from "@/api/resultMapping";
 import { loadTypeCatalog, type TypeCatalog } from "@/engine/typeCatalog";
 import { initTestModeFromUrl, isTestMode } from "@/config";
@@ -175,19 +174,6 @@ interface DiagnosisInfo {
   diagnosisId: string;
   group: Group;
   isTest: boolean;
-  /** 事前アンケートで選んだ原因 (分類ID 1〜10 と 98・99)。診断途中の Tips で使う */
-  preCauses: number[];
-  /** 診断途中の Tips で見せたもの。まだ出していなければ undefined (1 回だけ出す) */
-  tips?: TipsRecord;
-}
-
-const TIPS_VARIANTS: readonly TipsVariant[] = ["aware", "hidden", "other", "generic", "no_data"];
-
-function parseTips(value: unknown): TipsRecord | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { variant, snapshotAt } = value as { variant?: unknown; snapshotAt?: unknown };
-  if (!TIPS_VARIANTS.includes(variant as TipsVariant)) return undefined;
-  return { variant: variant as TipsVariant, snapshotAt: typeof snapshotAt === "string" ? snapshotAt : undefined };
 }
 
 /** 診断IDなどをタブを閉じるまで保持する (再読み込みしても続きから送れるように) */
@@ -205,16 +191,7 @@ function loadDiagnosisInfo(): DiagnosisInfo | undefined {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(DIAGNOSIS_KEY) ?? "null");
     if (parsed && typeof parsed.diagnosisId === "string" && (parsed.group === "A" || parsed.group === "B")) {
-      const preCauses = Array.isArray(parsed.preCauses)
-        ? parsed.preCauses.filter((c: unknown): c is number => Number.isInteger(c))
-        : [];
-      return {
-        diagnosisId: parsed.diagnosisId,
-        group: parsed.group,
-        isTest: parsed.isTest === true,
-        preCauses,
-        tips: parseTips(parsed.tips),
-      };
+      return { diagnosisId: parsed.diagnosisId, group: parsed.group, isTest: parsed.isTest === true };
     }
   } catch {
     // 壊れていれば無かったことにする
@@ -294,8 +271,6 @@ async function bootstrap(): Promise<void> {
   const errorHandler = createErrorHandler();
   const apiClient = createApiClient({ errorHandler });
   const mapRenderer = createMapRenderer();
-  /** 診断途中の Tips 用の集計 (1 回だけ取りに行く)。null は取得失敗 */
-  let hiddenMapRequest: Promise<HiddenMapResponse | null> | undefined;
 
   // ---- 4. Router を構築 (同意ゲート・必須チェックのコンテキストをアプリ状態に結線) ----
   // onNavigate は後で代入するため、クロージャ経由で router を参照できるようにする。
@@ -357,13 +332,8 @@ async function bootstrap(): Promise<void> {
         const preView = createPreSurveyView(app, {
           apiClient,
           // 保存成功 → 診断IDなどを保持して質問画面へ遷移する。
-          onSuccess: (res, causes) => {
-            appState.diagnosis = {
-              diagnosisId: res.diagnosisId,
-              group: res.group,
-              isTest: res.isTest,
-              preCauses: causes,
-            };
+          onSuccess: (res) => {
+            appState.diagnosis = { diagnosisId: res.diagnosisId, group: res.group, isTest: res.isTest };
             saveDiagnosisInfo(appState.diagnosis);
             if (res.isTest) renderTestModeBanner();
             router.navigate("questions");
@@ -374,42 +344,12 @@ async function bootstrap(): Promise<void> {
       }
 
       case "questions": {
-        // 診断途中の Tips: まだ出していなければ、質問画面に入った時点で集計を取りに行っておく
-        // (10問目に着くころには届いている)。取れなかったときは一般的な文だけを出す。
-        const needsTips = (): boolean => appState.diagnosis !== undefined && appState.diagnosis.tips === undefined;
-        if (needsTips() && hiddenMapRequest === undefined) {
-          hiddenMapRequest = apiClient.getHiddenMap().then((res) => (res.ok ? res.data : null));
-        }
         const questionsView = createQuestionsView({
           container: app,
           store: diagnosisStore,
           questions,
           // 必須チェックを満たしたときに診断結果画面へ遷移する (Req 8.6)。
           onNavigateToResult: () => router.navigate("result"),
-          interlude: {
-            afterIndex: TIPS_AFTER_QUESTION,
-            shouldShow: needsTips,
-            show: (container, done) => {
-              renderTipsLoading(container);
-              window.scrollTo({ top: 0 });
-              const request = hiddenMapRequest ?? apiClient.getHiddenMap().then((res) => (res.ok ? res.data : null));
-              void request.then((map) => {
-                const info = appState.diagnosis;
-                if (!info) return done();
-                info.tips = renderTipsView(container, {
-                  map,
-                  selectedCauses: info.preCauses,
-                  labelOf: (id) => factorMeta[id - 1]?.label ?? "",
-                  onNext: () => {
-                    window.scrollTo({ top: 0 });
-                    done();
-                  },
-                });
-                saveDiagnosisInfo(info);
-                window.scrollTo({ top: 0 });
-              });
-            },
-          },
         });
         questionsView.render();
         break;
@@ -423,7 +363,6 @@ async function bootstrap(): Promise<void> {
           apiClient,
           mapRenderer,
           getDiagnosisId: () => appState.diagnosis?.diagnosisId,
-          getTips: () => appState.diagnosis?.tips,
           navigateToPostSurvey: () => router.navigate("postSurvey"),
           navigateToTop: () => router.navigate("top"),
         });

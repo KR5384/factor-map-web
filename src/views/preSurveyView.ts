@@ -26,11 +26,8 @@ import {
 
 export interface PreSurveyViewDeps {
   apiClient: ApiClient;
-  /**
-   * 保存に成功したとき (診断IDなどを受け取って質問画面へ進む)。
-   * causes は P3 で選んだ原因 (分類ID 1〜10 と 98・99)。診断途中の Tips で使う。
-   */
-  onSuccess(result: PreSurveyResponse, causes: number[]): void;
+  /** 保存に成功したとき (診断IDなどを受け取って質問画面へ進む) */
+  onSuccess(result: PreSurveyResponse): void;
 }
 
 export interface PreSurveyView {
@@ -153,7 +150,7 @@ export function createPreSurveyView(container: HTMLElement, deps: PreSurveyViewD
           ageGroup: input.ageGroup,
         });
         if (res.ok) {
-          deps.onSuccess(res.data, [...input.causes]);
+          deps.onSuccess(res.data);
           return;
         }
         if (res.error.fields?.length) highlightFields(form, res.error.fields);

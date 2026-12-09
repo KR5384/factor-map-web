@@ -29,61 +29,6 @@ function client(fetchFn: FetchFn, testMode = false) {
   });
 }
 
-describe("getHiddenMap / Tips の記録", () => {
-  function getFetch(status: number, body: unknown) {
-    const calls: { url: string; init: RequestInit }[] = [];
-    const fn = vi.fn(async (url: string, init: RequestInit) => {
-      calls.push({ url, init });
-      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-    });
-    return { fn: fn as unknown as FetchFn, calls };
-  }
-
-  it("GET で集計を取り、テストモードなら X-Test-Mode を付ける", async () => {
-    const data = { generated_at: "2026-12-07T03:00:00Z", people: 0, min_people: 30, available: false, mean_pre_rate: null, mean_hidden_rate: null, categories: [] };
-    const { fn, calls } = getFetch(200, data);
-    const res = await client(fn, true).getHiddenMap();
-    expect(calls[0].url).toBe("https://api.example/api/v1/stats/hidden-map");
-    expect(calls[0].init.method).toBe("GET");
-    expect((calls[0].init.headers as Record<string, string>)["X-Test-Mode"]).toBe("1");
-    expect(res.ok && res.data).toEqual(data);
-  });
-
-  it("失敗しても ErrorHandler には通知しない (Tips は一般的な文で続ける)", async () => {
-    const sink = vi.fn();
-    const failing = vi.fn(async () => {
-      throw new TypeError("network");
-    }) as unknown as FetchFn;
-    const c = createApiClient({ baseUrl: "https://api.example", errorHandler: createErrorHandler({ sink }), fetchFn: failing });
-    const res = await c.getHiddenMap();
-    expect(!res.ok && res.error.code).toBe("NETWORK");
-    expect(sink).not.toHaveBeenCalled();
-
-    const { fn } = getFetch(500, {});
-    const c2 = createApiClient({ baseUrl: "https://api.example", errorHandler: createErrorHandler({ sink }), fetchFn: fn });
-    expect((await c2.getHiddenMap()).ok).toBe(false);
-    expect(sink).not.toHaveBeenCalled();
-  });
-
-  it("postDiagnosis は Tips を見せたときだけ tips_variant / tips_snapshot_at を送る", async () => {
-    const { fn, calls } = fakeFetch(200, {});
-    await client(fn).postDiagnosis({
-      diagnosisId: "d-1",
-      answers: allAnswers(),
-      tips: { variant: "aware", snapshotAt: "2026-12-07T03:00:00Z" },
-    });
-    expect(calls[0].body.tips_variant).toBe("aware");
-    expect(calls[0].body.tips_snapshot_at).toBe("2026-12-07T03:00:00Z");
-
-    await client(fn).postDiagnosis({ diagnosisId: "d-1", answers: allAnswers(), tips: { variant: "no_data" } });
-    expect(calls[1].body.tips_variant).toBe("no_data");
-    expect("tips_snapshot_at" in calls[1].body).toBe(false);
-
-    await client(fn).postDiagnosis({ diagnosisId: "d-1", answers: allAnswers() });
-    expect("tips_variant" in calls[2].body).toBe(false);
-  });
-});
-
 describe("toApiAnswers", () => {
   it("q1:'0'〜'4' を q01:1〜5 に変える", () => {
     const a = allAnswers("0");
