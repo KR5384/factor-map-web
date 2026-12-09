@@ -8,7 +8,6 @@ import {
   placeLabels,
   radiusOf,
   renderTipsView,
-  TIPS_AFTER_QUESTION,
   type MessagePart,
 } from "@/views/tipsView";
 import type { HiddenMapCategory, HiddenMapResponse } from "@/api/apiClient";
@@ -175,7 +174,7 @@ describe("renderTipsView", () => {
     expect(container.querySelector(".tips-view__message strong")?.textContent).toBe(labelOf(10));
 
     const button = container.querySelector<HTMLButtonElement>(".tips-view__next")!;
-    expect(button.textContent).toBe(`${TIPS_AFTER_QUESTION + 1}問目へ進む`);
+    expect(button.textContent).toBe("診断結果を見る");
     button.click();
     expect(onNext).toHaveBeenCalledOnce();
     container.remove();

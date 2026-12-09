@@ -59,13 +59,15 @@ export interface CreateQuestionsViewOptions {
   questions: QuestionDef[];
   /** 必須チェックを満たしたときに診断結果画面へ遷移するコールバック。 */
   onNavigateToResult: () => void;
-  /** 途中にはさむ画面 (診断途中の Tips)。省略時ははさまない。 */
+  /** 途中にはさむ画面 (Tips)。省略時ははさまない。 */
   interlude?: QuestionsInterlude;
 }
 
 /**
  * 質問の途中にはさむ画面。afterIndex 問目で「次へ」を押したとき、shouldShow() が true なら
- * 次の質問へ進む前に show() を呼ぶ。show() は画面を container に描き、終わったら done() を呼ぶ。
+ * 次の質問へ進む前に show() を呼ぶ。afterIndex が最後の問題なら、「診断する」で必須チェックを
+ * 満たしたあと、診断結果画面へ進む前に show() を呼ぶ。show() は画面を container に描き、
+ * 終わったら done() を呼ぶ。
  */
 export interface QuestionsInterlude {
   afterIndex: number;
@@ -366,7 +368,12 @@ export function createQuestionsView(
     }
 
     // 全問回答済み: 強調を解除し診断結果画面へ遷移する (Req 8 完了ケース)。
+    // 最後の問題のあとにはさむ画面があれば、先にそれを出す。
     missingHighlights = new Set<QuestionId>();
+    if (interlude && interlude.afterIndex === store.progress().total && interlude.shouldShow()) {
+      interlude.show(container, onNavigateToResult);
+      return;
+    }
     onNavigateToResult();
   }
 

@@ -12,13 +12,19 @@ const questions: QuestionDef[] = Array.from({ length: 20 }, (_, i) => ({
 function setup(interlude?: QuestionsInterlude) {
   const container = document.createElement("div");
   const store = createDiagnosisStore({ sessionId: "s" });
-  const view = createQuestionsView({ container, store, questions, onNavigateToResult: () => {}, interlude });
+  const onNavigateToResult = vi.fn();
+  const view = createQuestionsView({ container, store, questions, onNavigateToResult, interlude });
   view.render();
+  const answer = () => container.querySelector<HTMLButtonElement>('.questions-view__choice[data-value="2"]')!.click();
   const answerAndNext = () => {
-    container.querySelector<HTMLButtonElement>('.questions-view__choice[data-value="2"]')!.click();
+    answer();
     container.querySelector<HTMLButtonElement>(".questions-view__next")!.click();
   };
-  return { container, store, answerAndNext };
+  const answerAndDiagnose = () => {
+    answer();
+    container.querySelector<HTMLButtonElement>(".questions-view__diagnose")!.click();
+  };
+  return { container, store, onNavigateToResult, answerAndNext, answerAndDiagnose };
 }
 
 describe("途中にはさむ画面 (interlude)", () => {
@@ -50,5 +56,42 @@ describe("途中にはさむ画面 (interlude)", () => {
     for (let i = 1; i <= 10; i++) answerAndNext();
     expect(show).not.toHaveBeenCalled();
     expect(store.currentIndex()).toBe(11);
+  });
+
+  it("最後の問題なら、「診断する」のあと・診断結果の前に show を呼び、done で結果へ進む", () => {
+    let done: (() => void) | undefined;
+    const show = vi.fn((c: HTMLElement, d: () => void) => {
+      c.replaceChildren(Object.assign(document.createElement("p"), { className: "tips", textContent: "tips" }));
+      done = d;
+    });
+    const { container, onNavigateToResult, answerAndNext, answerAndDiagnose } = setup({
+      afterIndex: 20,
+      shouldShow: () => true,
+      show,
+    });
+
+    for (let i = 1; i <= 19; i++) answerAndNext();
+    expect(show).not.toHaveBeenCalled();
+
+    answerAndDiagnose(); // 20問目の「診断する」
+    expect(show).toHaveBeenCalledOnce();
+    expect(onNavigateToResult).not.toHaveBeenCalled(); // まだ結果へ進まない
+    expect(container.querySelector(".tips")).not.toBeNull();
+
+    done!();
+    expect(onNavigateToResult).toHaveBeenCalledOnce();
+  });
+
+  it("最後の問題でも shouldShow が false なら、そのまま結果へ進む", () => {
+    const show = vi.fn();
+    const { onNavigateToResult, answerAndNext, answerAndDiagnose } = setup({
+      afterIndex: 20,
+      shouldShow: () => false,
+      show,
+    });
+    for (let i = 1; i <= 19; i++) answerAndNext();
+    answerAndDiagnose();
+    expect(show).not.toHaveBeenCalled();
+    expect(onNavigateToResult).toHaveBeenCalledOnce();
   });
 });

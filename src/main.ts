@@ -374,8 +374,8 @@ async function bootstrap(): Promise<void> {
       }
 
       case "questions": {
-        // 診断途中の Tips: まだ出していなければ、質問画面に入った時点で集計を取りに行っておく
-        // (10問目に着くころには届いている)。取れなかったときは一般的な文だけを出す。
+        // Tips (20問目のあと・結果の前): まだ出していなければ、質問画面に入った時点で集計を
+        // 取りに行っておく (20問目に着くころには届いている)。取れなかったときは一般的な文だけを出す。
         const needsTips = (): boolean => appState.diagnosis !== undefined && appState.diagnosis.tips === undefined;
         if (needsTips() && hiddenMapRequest === undefined) {
           hiddenMapRequest = apiClient.getHiddenMap().then((res) => (res.ok ? res.data : null));

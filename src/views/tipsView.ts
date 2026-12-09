@@ -1,7 +1,8 @@
 /**
- * TipsView (診断途中の Tips「みんなの隠れもやもやマップ」)
+ * TipsView (診断の Tips「みんなの隠れもやもやマップ」)
  *
- * 20問のうち TIPS_AFTER_QUESTION 問目の「次へ」のあとに 1 回だけ出す (2026-12-07 決定)。
+ * 20問目の「診断する」のあと、診断結果画面の前に 1 回だけ出す
+ * (2026-12-07 決定、2026-12-09 に 10問目のあとから移動)。
  * 「事前アンケートでは選んでいなかったのに、診断では意外と当てはまる」ことを図で伝える。
  *
  * 図 (根拠②のスライドと同じ置き方):
@@ -20,8 +21,11 @@
 import type { HiddenMapCategory, HiddenMapResponse, TipsRecord, TipsVariant } from "@/api/apiClient";
 import { focusViewHeading } from "@/views/a11y";
 
-/** この問題番号の「次へ」のあとに Tips を出す。 */
-export const TIPS_AFTER_QUESTION = 10;
+/** この問題番号のあとに Tips を出す (最後の問題なので、「診断する」のあと・結果の前)。 */
+export const TIPS_AFTER_QUESTION = 20;
+
+/** 図を出せないときと、集計を待つ間の見出し。 */
+const FALLBACK_TITLE = "もうすぐ診断結果です";
 
 /** 図の中に書く短い名前 (分類ID → 名前)。正式な名前は表とメッセージに出す。 */
 export const SHORT_LABELS: Readonly<Record<number, string>> = {
@@ -414,13 +418,13 @@ export function renderTipsView(container: HTMLElement, deps: TipsViewDeps): Tips
 
   const tag = document.createElement("p");
   tag.className = "tips-view__tag";
-  tag.textContent = `${TIPS_AFTER_QUESTION}問目まで答えました`;
+  tag.textContent = `${TIPS_AFTER_QUESTION}問すべて答えました`;
   root.appendChild(tag);
 
   const title = document.createElement("h1");
   title.id = "tips-view-title";
   title.className = "view__title tips-view__title";
-  title.textContent = showMap ? "みんなの「隠れもやもや」マップ" : "ひと息つきましょう";
+  title.textContent = showMap ? "みんなの「隠れもやもや」マップ" : FALLBACK_TITLE;
   root.appendChild(title);
 
   if (showMap) {
@@ -464,11 +468,11 @@ export function renderTipsView(container: HTMLElement, deps: TipsViewDeps): Tips
   const cta = document.createElement("div");
   cta.className = "tips-view__cta";
   const hint = document.createElement("p");
-  hint.textContent = "後半も、深く考えずに直感で答えてください。";
+  hint.textContent = "あなたの結果には、どんなもやもやが出ているでしょうか。";
   const next = document.createElement("button");
   next.type = "button";
   next.className = "button tips-view__next";
-  next.textContent = `${TIPS_AFTER_QUESTION + 1}問目へ進む`;
+  next.textContent = "診断結果を見る";
   next.addEventListener("click", () => onNext());
   cta.append(hint, next);
   root.appendChild(cta);
@@ -486,7 +490,7 @@ export function renderTipsLoading(container: HTMLElement): void {
   root.setAttribute("aria-busy", "true");
   const title = document.createElement("h1");
   title.className = "view__title tips-view__title";
-  title.textContent = "ひと息つきましょう";
+  title.textContent = FALLBACK_TITLE;
   const p = document.createElement("p");
   p.className = "tips-view__lead";
   p.setAttribute("role", "status");
