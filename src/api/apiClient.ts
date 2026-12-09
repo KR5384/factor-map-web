@@ -28,6 +28,7 @@ export const ENDPOINTS = {
   preSurvey: "/api/v1/surveys/pre",
   diagnosis: "/api/v1/factor-analyses",
   postSurvey: "/api/v1/surveys/post",
+  hiddenMap: "/api/v1/stats/hidden-map",
 } as const;
 
 // ============================================================
@@ -53,6 +54,52 @@ export interface DiagnosisRequest {
   diagnosisId: string;
   /** 診断20問の回答 (q1〜q20、"0"〜"4") */
   answers: DiagnosisAnswers;
+  /** 診断途中の Tips で見せたもの。Tips を出していなければ省く */
+  tips?: TipsRecord;
+}
+
+/**
+ * 診断途中の Tips (隠れもやもやマップ) で何を見せたか。API-02 で送り、DB に残す。
+ *   aware   = 選んだ分類がすべて自覚型      hidden  = 隠れ型を1つ以上選んでいる
+ *   other   = どちらにも当たらない           generic = 分類を選んでいない (98・99)
+ *   no_data = 人数不足・取得失敗で図を出さず、一般的な文だけ見せた
+ */
+export type TipsVariant = "aware" | "hidden" | "other" | "generic" | "no_data";
+
+export interface TipsRecord {
+  variant: TipsVariant;
+  /** 見せた集計の generated_at。図を出さなかったときは undefined */
+  snapshotAt?: string;
+}
+
+/** 隠れもやもやマップの 1 分類分 (割合は 0〜100 の %) */
+export interface HiddenMapCategory {
+  category_id: number;
+  pre_count: number;
+  /** 事前アンケートでこの分類を選んだ人の割合 */
+  pre_rate: number;
+  shown_count: number;
+  hidden_count: number;
+  /** 結果に出た人のうち、事前に選んでいなかった人の割合。結果に一度も出ていなければ null */
+  hidden_rate: number | null;
+  /** いちばん強いもやもや (メインの分類) として出た人数 */
+  main_count: number;
+  /** 全分類の平均で区切った区分。どちらにも当たらなければ null */
+  zone: "hidden" | "aware" | null;
+}
+
+/** GET /api/v1/stats/hidden-map のレスポンス (バックエンドの形のまま)。 */
+export interface HiddenMapResponse {
+  generated_at: string;
+  /** 集計した人数 */
+  people: number;
+  /** 図を出すのに必要な人数 */
+  min_people: number;
+  /** false の間は categories が空 (人数不足) */
+  available: boolean;
+  mean_pre_rate: number | null;
+  mean_hidden_rate: number | null;
+  categories: HiddenMapCategory[];
 }
 
 /** 順位つきの分類 (rank は 1 始まり) */
@@ -159,6 +206,11 @@ export interface ApiClient {
   postPreSurvey(req: PreSurveyRequest): Promise<ApiResponse<PreSurveyResponse>>;
   postDiagnosis(req: DiagnosisRequest): Promise<ApiResponse<FactorAnalysisResponse>>;
   postPostSurvey(req: PostSurveyRequest): Promise<ApiResponse<PostSurveyResponse>>;
+  /**
+   * 隠れもやもやマップの集計を取る (診断途中の Tips 用)。
+   * 取れなくても Tips は一般的な文で続けるので、ErrorHandler には通知しない。
+   */
+  getHiddenMap(): Promise<ApiResponse<HiddenMapResponse>>;
 }
 
 // ============================================================
@@ -219,10 +271,35 @@ class ApiClientImpl implements ApiClient {
     if (!isNonEmpty(req.diagnosisId)) return preconditionError(["diagnosisId"]);
     const answers = toApiAnswers(req.answers);
     if (answers === null) return preconditionError(["answers"]);
-    return this.post<FactorAnalysisResponse>(ENDPOINTS.diagnosis, {
-      diagnosis_id: req.diagnosisId,
-      answers,
-    });
+    const body: Record<string, unknown> = { diagnosis_id: req.diagnosisId, answers };
+    if (req.tips) {
+      body.tips_variant = req.tips.variant;
+      if (req.tips.snapshotAt) body.tips_snapshot_at = req.tips.snapshotAt;
+    }
+    return this.post<FactorAnalysisResponse>(ENDPOINTS.diagnosis, body);
+  }
+
+  async getHiddenMap(): Promise<ApiResponse<HiddenMapResponse>> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const headers: Record<string, string> = {};
+      if (this.testMode()) headers["X-Test-Mode"] = "1";
+      const res = await this.fetchFn(`${this.baseUrl}${ENDPOINTS.hiddenMap}`, {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+      if (!res.ok) return await parseError<HiddenMapResponse>(res);
+      return { ok: true, data: (await res.json()) as HiddenMapResponse };
+    } catch (cause) {
+      return {
+        ok: false,
+        error: { code: isAbortError(cause) ? "TIMEOUT" : "NETWORK", message: "集計を取得できませんでした" },
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async postPostSurvey(req: PostSurveyRequest): Promise<ApiResponse<PostSurveyResponse>> {
