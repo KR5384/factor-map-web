@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { toggleCause, validatePostSurvey, validatePreSurvey } from "@/store/surveyStore";
 
 describe("validatePreSurvey", () => {
-  const ok = { frequency: 2, explain: 3, relation: 1, nextStep: 2, causes: [3, 9] };
+  const ok = { firstTime: 1, frequency: 2, explain: 3, relation: 1, nextStep: 2, causes: [3, 9] };
 
   it("すべて回答していれば空", () => {
     expect(validatePreSurvey(ok)).toEqual([]);
@@ -10,8 +10,10 @@ describe("validatePreSurvey", () => {
   });
 
   it("未回答・範囲外の項目を返す", () => {
-    expect(validatePreSurvey({ causes: [] })).toEqual(["frequency", "explain", "relation", "nextStep", "causes"]);
+    expect(validatePreSurvey({ causes: [] })).toEqual(["firstTime", "frequency", "explain", "relation", "nextStep", "causes"]);
     expect(validatePreSurvey({ ...ok, nextStep: 0 })).toEqual(["nextStep"]);
+    expect(validatePreSurvey({ ...ok, firstTime: 2 })).toEqual(["firstTime"]);
+    expect(validatePreSurvey({ ...ok, firstTime: 0 })).toEqual([]);
     expect(validatePreSurvey({ ...ok, frequency: 5 })).toEqual(["frequency"]);
     expect(validatePreSurvey({ ...ok, explain: 6 })).toEqual(["explain"]);
     expect(validatePreSurvey({ ...ok, ageGroup: "60s" })).toEqual(["ageGroup"]);

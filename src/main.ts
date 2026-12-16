@@ -16,7 +16,8 @@
  *
  * 画面遷移フロー:
  *   Top → About → Consent → PreSurvey → Questions → Result → NextAction → PostSurvey → Complete
- *   (NextAction はタイプがあるときだけ。全部0点やカード定義が読めないときは Result から PostSurvey へ)
+ *   (NextAction はタイプがあるときだけ。全部0点でタイプが無いときは Result から PostSurvey へ。
+ *    カードを選ぶのは必須で、選ばずに PostSurvey を開くと NextAction へ戻す)
  *
  * フレームワーク非依存の Vanilla TS で実装する。
  */
@@ -199,6 +200,7 @@ interface DiagnosisInfo {
 function parseNextCard(value: unknown): NextCardChoice | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { cardId, snapshotAt } = value as { cardId?: unknown; snapshotAt?: unknown };
+  if (cardId === null) return { cardId: null }; // 全部パス
   if (!Number.isInteger(cardId)) return undefined;
   return { cardId: cardId as number, snapshotAt: typeof snapshotAt === "string" ? snapshotAt : undefined };
 }
@@ -298,14 +300,17 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  // 次の一歩カードの定義。読めなくても診断は続け、そのときは次の一歩の画面を飛ばす。
-  let nextCards: NextCardCatalog | undefined;
+  // 次の一歩カードの定義。カードを選ぶのは必須 (2026-12-16) なので、読めなければタイプ定義と同じく先へ進めない
+  // (読めないまま次の一歩を飛ばすと、カード無しで事後アンケートを送ることになり、API に断られる)。
+  let nextCards: NextCardCatalog;
   try {
     nextCards = await loadNextCards();
   } catch (error) {
+    renderFatal(app, "診断結果の表示に使うデータの読み込みに失敗しました。ページを再読み込みしてください。");
     console.error(error);
+    return;
   }
-  const cardsFor = (typeId: string | null | undefined) => (typeId && nextCards ? nextCards.cardsFor(typeId) : []);
+  const cardsFor = (typeId: string | null | undefined) => (typeId ? nextCards.cardsFor(typeId) : []);
 
   // ---- 2. sessionId を生成 (起動時に一意発行) ----
   const appState: AppState = {
@@ -479,7 +484,7 @@ async function bootstrap(): Promise<void> {
         const typeId = info?.typeId;
         const cards = cardsFor(typeId);
         if (!info || !typeId || cards.length === 0) {
-          // 出せるカードが無い (結果を見ていない・定義が読めない) ときは事後アンケートへ
+          // 出せるカードが無い (全部0点でタイプが無い) ときは事後アンケートへ
           router.navigate("postSurvey");
           break;
         }
@@ -499,7 +504,13 @@ async function bootstrap(): Promise<void> {
         break;
       }
 
-      case "postSurvey":
+      case "postSurvey": {
+        // カードを出すタイプ (A群) なのにまだ選んでいなければ、次の一歩の画面へ戻す (選ぶのは必須)
+        const info = appState.diagnosis;
+        if (info && info.group === "A" && cardsFor(info.typeId).length > 0 && info.nextCard === undefined) {
+          router.navigate("nextAction");
+          break;
+        }
         renderPostSurveyView(app, {
           apiClient,
           getDiagnosisId: () => appState.diagnosis?.diagnosisId,
@@ -509,6 +520,7 @@ async function bootstrap(): Promise<void> {
           navigateToComplete: () => router.navigate("complete"),
         });
         break;
+      }
 
       case "complete":
         renderCompleteView(app, { diagnosisId: appState.diagnosis?.diagnosisId });

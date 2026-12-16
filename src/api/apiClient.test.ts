@@ -122,13 +122,14 @@ describe("postPreSurvey", () => {
 
   it("API仕様書どおりの本文で送り、診断IDを返す", async () => {
     const { fn, calls } = fakeFetch(201, ok);
-    const res = await client(fn).postPreSurvey({ frequency: 2, explain: 2, relation: 1, nextStep: 2, causes: [3, 9], ageGroup: "30s" });
+    const res = await client(fn).postPreSurvey({ firstTime: 0, frequency: 2, explain: 2, relation: 1, nextStep: 2, causes: [3, 9], ageGroup: "30s" });
     expect(res).toEqual({ ok: true, data: { diagnosisId: "d-1", group: "A", isTest: false } });
     expect(calls[0].url).toBe("https://api.example/api/v1/surveys/pre");
     expect(calls[0].body).toEqual({
       consent: true,
       consent_version: CONSENT_VERSION,
       client_version: CLIENT_VERSION,
+      pre_first_time: 0,
       pre_frequency: 2,
       pre_explain: 2,
       pre_relation: 1,
@@ -141,20 +142,20 @@ describe("postPreSurvey", () => {
 
   it("年代が未回答なら null を送る", async () => {
     const { fn, calls } = fakeFetch(201, ok);
-    await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [99] });
+    await client(fn).postPreSurvey({ firstTime: 1, frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [99] });
     expect(calls[0].body.age_group).toBeNull();
   });
 
   it("テストモードなら X-Test-Mode: 1 を付ける", async () => {
     const { fn, calls } = fakeFetch(201, { ...ok, is_test: true });
-    const res = await client(fn, true).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
+    const res = await client(fn, true).postPreSurvey({ firstTime: 1, frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
     expect(calls[0].headers["X-Test-Mode"]).toBe("1");
     expect(res.ok && res.data.isTest).toBe(true);
   });
 
   it("400 のエラーを画面の項目名にして返す", async () => {
     const { fn } = fakeFetch(400, { error: { code: "VALIDATION_ERROR", message: "x", field: "pre_explain" } });
-    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 9, relation: 1, nextStep: 2, causes: [1] });
+    const res = await client(fn).postPreSurvey({ firstTime: 1, frequency: 1, explain: 9, relation: 1, nextStep: 2, causes: [1] });
     expect(res).toEqual({ ok: false, error: { code: "VALIDATION_ERROR", message: "x", fields: ["explain"] } });
   });
 
@@ -162,7 +163,7 @@ describe("postPreSurvey", () => {
     const fn = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as FetchFn;
-    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
+    const res = await client(fn).postPreSurvey({ firstTime: 1, frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
     expect(!res.ok && res.error.code).toBe("NETWORK");
   });
 });
@@ -230,6 +231,15 @@ describe("postPostSurvey", () => {
     expect("next_card_snapshot_at" in calls[1].body).toBe(false);
     await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4 });
     expect("next_card_id" in calls[2].body).toBe(false);
+    expect("next_card_all_pass" in calls[2].body).toBe(false);
+  });
+
+  it("全部パスなら next_card_all_pass だけを送る", async () => {
+    const { fn, calls } = fakeFetch(200, { diagnosis_id: "d-1", status: "completed" });
+    await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4, nextCard: { cardId: null } });
+    expect(calls[0].body.next_card_all_pass).toBe(true);
+    expect("next_card_id" in calls[0].body).toBe(false);
+    expect("next_card_snapshot_at" in calls[0].body).toBe(false);
   });
 });
 

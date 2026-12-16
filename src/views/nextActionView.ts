@@ -1,12 +1,16 @@
 /**
  * NextActionView (次の一歩カード画面)
  *
- * 診断結果のあとに出し、タイプごとの 5 枚のカードから「次にやってみること」を 1 枚選んでもらう (任意)。
- * 仕様 (2026-12-16 決定。モック: moyamoyan_nextaction_mock.html):
- *   - カードは横スクロールのカルーセル。各カードに系統・カード名・問いかけを最初から出す
- *   - 各カードの「このカードを選ぶ」で選ぶ。選び直しもできる。選ばずに事後アンケートへ進んでもよい
- *   - 同じタイプでほかの人がそのカードを選んだ割合を、選ぶ前から出す (人数が少ない間は「—」)
- *   - 選んだカードは API-03 (事後アンケート) で一緒に送る。ここでは保持するだけ
+ * 診断結果のあとに出し、タイプごとの 5 枚のカードから「次にやってみること」を 1 枚選んでもらう (必須)。
+ * 仕様 (2026-12-16。試作「1 枚ずつめくって残す」版):
+ *   - 山札から 1 枚ずつ出し、「パス」か「気になる」で振り分ける (左右のスワイプでも振り分けられる)。ひとつ戻れる
+ *   - 5 枚めくり終えたら、「気になる」に残したカードだけを並べ、その中から 1 枚に決める
+ *   - 全部パスしたら、それも答えとしてそのまま進める (2026-12-16 森さん。API には next_card_all_pass で送る)
+ *   - 1 枚決めるか全部パスするまで「事後アンケートへ進む」は押せない (2026-12-16 森さんの指示で任意 → 必須)
+ *   - 「このカードが出た人のうち選んだ人の割合」を、選ぶ前から (めくるカードと決める画面に) 出す
+ *     タイプをまたいでカードごとに数え、出た人が少ない間 (API の min_people 未満) は出さない (2026-12-16)
+ *   - 選んだカードは API-03 (事後アンケート) で一緒に送る。ここでは保持するだけ (振り分けの結果は送らない)
+ * 前の版 (横スクロールのカルーセル) は git の 3c5cfea を参照。
  */
 
 import type { ApiClient, NextCardChoice, NextCardStatsResponse } from "@/api/apiClient";
@@ -22,18 +26,38 @@ export interface NextActionViewOptions {
   cards: readonly NextCard[];
   /** 選んであるカード (戻ってきたとき用) */
   getChoice: () => NextCardChoice | undefined;
-  /** 選んだとき・選び直したときに呼ぶ */
-  setChoice: (choice: NextCardChoice) => void;
+  /** 選んだとき・選び直したとき・全部パスしたときに呼ぶ。めくり直すときは undefined で消す */
+  setChoice: (choice: NextCardChoice | undefined) => void;
   navigateToResult: () => void;
   navigateToPostSurvey: () => void;
 }
 
 type StatsState = { kind: "loading" } | { kind: "failed" } | { kind: "loaded"; data: NextCardStatsResponse };
+type Verdict = "keep" | "pass";
+
+/** 系統ごとの色 (カードの帯)。知らない系統は既定の色 */
+const FAMILY_TONE: Record<string, string> = {
+  動かす: "move",
+  頼る: "lean",
+  眺める: "look",
+  ゆるめる: "loosen",
+  整える: "tune",
+  見通す: "ahead",
+};
+
+/** スワイプで振り分けたことにする距離 (px) */
+const SWIPE_DISTANCE = 80;
+/** カードが飛んでいく動きの長さ (ms) */
+const FLY_MS = 220;
 
 export function renderNextActionView(container: HTMLElement, options: NextActionViewOptions): void {
   const { apiClient, typeId, typeName, cards, getChoice, setChoice } = options;
   let stats: StatsState = { kind: "loading" };
-  let current = 0;
+  /** 振り分けの結果 (めくった順)。cards.length に達したら決める画面 */
+  let verdicts: Verdict[] = [];
+  /** 戻ってきたとき (もう選んである) は、決める画面から始める */
+  let returning = getChoice() !== undefined;
+  let busy = false;
 
   container.replaceChildren();
   const section = el("section", "view view--next-action");
@@ -48,34 +72,11 @@ export function renderNextActionView(container: HTMLElement, options: NextAction
 
   const title = el("h1", "view__title next-action__title", "次の一歩を選んでみましょう");
   title.id = "next-action-title";
-  title.appendChild(el("span", "next-action__optional", "（任意）"));
   section.appendChild(title);
 
-  section.appendChild(
-    el(
-      "p",
-      "view__lead next-action__lead",
-      `横にスクロールして ${cards.length} 枚のカードを見比べ、やってみたいものを 1 つ選んでください。カードの下には、同じタイプのほかの人がどれを選んだかが出ています。あとから選び直せます。`
-    )
-  );
+  const body = el("div", "next-deck");
+  section.appendChild(body);
 
-  // カルーセル: 横スクロール＋スナップ。次のカードの端を少し見せて、横に続くことが分かるようにする
-  const carousel = el("div", "next-action__carousel");
-  carousel.setAttribute("role", "region");
-  carousel.setAttribute("aria-roledescription", "カルーセル");
-  carousel.setAttribute("aria-label", "次の一歩カード");
-  const track = el("ul", "next-action__track");
-  const nav = el("div", "next-action__nav");
-  const prev = arrowButton("‹", "前のカード");
-  const next = arrowButton("›", "次のカード");
-  const dots = el("div", "next-action__dots");
-  nav.append(prev, dots, next);
-  carousel.append(track, nav);
-  section.appendChild(carousel);
-
-  const summary = el("p", "next-action__summary");
-  summary.setAttribute("role", "status");
-  section.appendChild(summary);
   const live = el("p", "visually-hidden");
   live.setAttribute("aria-live", "polite");
   section.appendChild(live);
@@ -84,184 +85,256 @@ export function renderNextActionView(container: HTMLElement, options: NextAction
   actions.appendChild(el("p", "result-view__actions-note", "最後に、事後アンケート（約1分）にご協力ください。"));
   const toPost = el("button", "result-view__next", "事後アンケートへ進む") as HTMLButtonElement;
   toPost.type = "button";
-  toPost.addEventListener("click", () => options.navigateToPostSurvey());
+  toPost.addEventListener("click", () => {
+    if (getChoice() !== undefined) options.navigateToPostSurvey();
+  });
   actions.appendChild(toPost);
+  // 押せない理由を添える (無効なボタンだけでは分からないため。質問画面と同じ)
+  const hint = el("p", "next-action__hint", "カードを 1 枚選ぶと「事後アンケートへ進む」を押せます。");
+  hint.id = "next-action-hint";
+  actions.appendChild(hint);
   section.appendChild(actions);
 
   container.appendChild(section);
 
   // ---------------------------------------------------------------- 描画
   const rateOf = (cardId: number): number | undefined =>
-    stats.kind === "loaded" && stats.data.available
-      ? stats.data.cards.find((c) => c.card_id === cardId)?.rate
-      : undefined;
+    stats.kind === "loaded" ? stats.data.cards.find((c) => c.card_id === cardId)?.rate ?? undefined : undefined;
+  const tone = (card: NextCard): string => FAMILY_TONE[card.family] ?? "other";
+  const kept = (): NextCard[] => cards.filter((_, i) => verdicts[i] === "keep");
 
-  function renderCards(): void {
-    const keep = track.scrollLeft;
-    const chosenId = getChoice()?.cardId;
-    track.replaceChildren();
-    dots.replaceChildren();
+  function render(): void {
+    if (returning || verdicts.length >= cards.length) renderChoose();
+    else renderDeck();
+    const ready = getChoice() !== undefined;
+    toPost.disabled = !ready;
+    hint.hidden = ready;
+    if (ready) toPost.removeAttribute("aria-describedby");
+    else toPost.setAttribute("aria-describedby", hint.id);
+  }
 
-    cards.forEach((card, i) => {
-      const chosen = chosenId === card.id;
-      const slide = el("li", "next-action__slide");
-      const box = el("div", "next-card");
-      box.setAttribute("role", "group");
-      box.setAttribute("aria-roledescription", "カード");
-      box.setAttribute("aria-label", `${i + 1} / ${cards.length}`);
-      box.dataset.cardId = String(card.id);
-      box.dataset.chosen = String(chosen);
+  /** めくる画面: 山札のいちばん上の 1 枚と、パス / 気になる */
+  function renderDeck(): void {
+    const i = verdicts.length;
+    const card = cards[i];
+    body.replaceChildren();
+    body.dataset.phase = "deck";
 
-      const top = el("div", "next-card__top");
-      const num = el("span", "next-card__num", `${i + 1} / ${cards.length}`);
-      num.setAttribute("aria-hidden", "true");
-      top.append(num, el("span", "next-card__family", card.family));
-      box.append(top, el("h2", "next-card__name", card.name), el("p", "next-card__prompt", card.prompt));
+    body.appendChild(el("p", "next-deck__lead", "1枚ずつめくって、気になるカードを残しましょう。"));
 
-      const foot = el("div", "next-card__foot");
-      if (stats.kind === "loaded") foot.appendChild(rateRow(rateOf(card.id)));
-      const choose = el(
-        "button",
-        "next-card__choose",
-        chosen ? "✓ 選択中" : chosenId === undefined ? "このカードを選ぶ" : "このカードに選び直す"
-      ) as HTMLButtonElement;
-      choose.type = "button";
-      choose.setAttribute("aria-pressed", String(chosen));
-      choose.setAttribute("aria-label", chosen ? `「${card.name}」を選択中` : `「${card.name}」を選ぶ`);
-      choose.addEventListener("click", () => {
-        if (chosen) return;
-        // 端だけ見えているカードは、読まずに選ばないよう、まずそのカードまで送る
-        if (!isFullyVisible(slide)) return goTo(i);
-        select(card, i);
+    const progress = el("p", "next-deck__progress");
+    progress.append(el("span", "next-deck__count", `${i + 1} / ${cards.length} 枚目`));
+    const keptNow = kept();
+    if (keptNow.length > 0) progress.append(el("span", "next-deck__kept-count", `気になる ${keptNow.length}枚`));
+    body.appendChild(progress);
+
+    // 山札: 残りの枚数ぶん、うしろに重ねて見せる
+    const pile = el("div", "next-deck__pile");
+    const rest = cards.length - i - 1;
+    for (let k = Math.min(rest, 3); k >= 1; k--) {
+      const under = el("div", "next-deck__under");
+      under.style.setProperty("--k", String(k));
+      under.setAttribute("aria-hidden", "true");
+      pile.appendChild(under);
+    }
+    const face = el("article", "next-deck__card");
+    face.dataset.tone = tone(card);
+    face.dataset.cardId = String(card.id);
+    face.setAttribute("aria-label", `${i + 1}枚目「${card.name}」`);
+    const head = el("div", "next-deck__card-head");
+    head.append(el("span", "next-deck__family", card.family));
+    const stampKeep = el("span", "next-deck__stamp next-deck__stamp--keep", "気になる");
+    const stampPass = el("span", "next-deck__stamp next-deck__stamp--pass", "パス");
+    stampKeep.setAttribute("aria-hidden", "true");
+    stampPass.setAttribute("aria-hidden", "true");
+    face.append(head, el("h2", "next-deck__name", card.name), el("p", "next-deck__prompt", card.prompt), stampKeep, stampPass);
+    const rate = rateOf(card.id);
+    if (rate !== undefined) face.appendChild(rateRow(rate));
+    pile.appendChild(face);
+    body.appendChild(pile);
+    enableSwipe(face);
+
+    const buttons = el("div", "next-deck__buttons");
+    const pass = el("button", "next-deck__pass", "パス") as HTMLButtonElement;
+    pass.type = "button";
+    pass.addEventListener("click", () => decide("pass", face));
+    const keep = el("button", "next-deck__keep", "気になる") as HTMLButtonElement;
+    keep.type = "button";
+    keep.addEventListener("click", () => decide("keep", face));
+    buttons.append(pass, keep);
+    body.appendChild(buttons);
+
+    const foot = el("div", "next-deck__foot");
+    if (i > 0) {
+      const undo = el("button", "next-deck__undo", "‹ ひとつ戻る") as HTMLButtonElement;
+      undo.type = "button";
+      undo.addEventListener("click", () => {
+        verdicts = verdicts.slice(0, -1);
+        render();
+        live.textContent = `${verdicts.length + 1}枚目にもどりました。`;
       });
-      foot.appendChild(choose);
-      box.appendChild(foot);
+      foot.appendChild(undo);
+    }
+    foot.appendChild(el("span", "next-deck__swipe-hint", "左右にスワイプしても振り分けられます"));
+    body.appendChild(foot);
+  }
 
-      if (chosen) {
-        const tag = el("span", "next-card__chosen-tag", "選択中");
-        tag.setAttribute("aria-hidden", "true");
-        box.appendChild(tag);
-      }
-      slide.appendChild(box);
-      track.appendChild(slide);
+  /** 決める画面: 残したカードから 1 枚 */
+  function renderChoose(): void {
+    body.replaceChildren();
+    body.dataset.phase = "choose";
+    const chosenId = getChoice()?.cardId;
+    let pool: readonly NextCard[];
+    let lead: string;
+    if (getChoice()?.cardId === null) {
+      // 全部パス: それも答え。カードは並べず、そのまま進めるようにする
+      body.appendChild(el("p", "next-deck__allpass", "ピンとくるカードはありませんでした。"));
+      body.appendChild(el("p", "next-deck__lead", "それも大事な答えです。このまま事後アンケートへ進んでください。"));
+      appendRestart();
+      return;
+    } else if (returning) {
+      pool = cards;
+      lead = "選んだカードを変えるときは、ほかのカードを押してください。";
+    } else {
+      pool = kept();
+      lead = pool.length === 1 ? "気になったのは 1 枚でした。これでよければ選んでください。" : `気になった ${pool.length} 枚から、1 枚に決めましょう。`;
+    }
+    body.appendChild(el("p", "next-deck__lead", lead));
 
-      const dot = el("button", "next-action__dot") as HTMLButtonElement;
-      dot.type = "button";
-      dot.dataset.chosen = String(chosen);
-      dot.setAttribute("aria-label", `${i + 1}枚目「${card.name}」へ${chosen ? "（選択中）" : ""}`);
-      dot.addEventListener("click", () => goTo(i));
-      dots.appendChild(dot);
+    const list = el("ul", "next-deck__choices");
+    list.setAttribute("aria-label", "選ぶカード");
+    pool.forEach((card) => {
+      const li = el("li");
+      const b = el("button", "next-deck__choice") as HTMLButtonElement;
+      b.type = "button";
+      b.dataset.tone = tone(card);
+      b.dataset.cardId = String(card.id);
+      const chosen = card.id === chosenId;
+      b.setAttribute("aria-pressed", String(chosen));
+      const text = el("span", "next-deck__choice-text");
+      text.append(el("span", "next-deck__choice-name", card.name), el("span", "next-deck__choice-prompt", card.prompt));
+      const rate = rateOf(card.id);
+      if (rate !== undefined) text.append(rateRow(rate));
+      const mark = el("span", "next-deck__choice-mark", chosen ? "✓" : "");
+      mark.setAttribute("aria-hidden", "true");
+      b.append(mark, text);
+      b.addEventListener("click", () => {
+        if (!chosen) select(card);
+      });
+      li.appendChild(b);
+      list.appendChild(li);
     });
+    body.appendChild(list);
 
-    track.scrollLeft = keep;
-    summary.textContent = summaryText();
-    updateNav();
+    if (stats.kind === "loaded" && stats.data.available) {
+      body.appendChild(el("p", "next-action__summary", "割合は、これまでに答えた人の集計です（1時間ごとに更新）。"));
+    }
+
+    appendRestart();
   }
 
-  function rateRow(rate: number | undefined): HTMLElement {
-    const row = el("p", "next-card__rate");
-    const bar = el("span", "next-card__rate-bar");
-    bar.setAttribute("aria-hidden", "true");
-    const fill = el("span", "next-card__rate-fill");
-    fill.style.width = `${rate ?? 0}%`;
-    bar.appendChild(fill);
-    row.append(el("span", "next-card__rate-label", "選んだ人"), bar, el("span", "next-card__rate-num", rate === undefined ? "—" : `${Math.round(rate)}%`));
-    if (rate === undefined) row.setAttribute("aria-label", "選んだ人の割合は集計中");
-    return row;
+  function appendRestart(): void {
+    const again = el("button", "next-deck__undo", "↺ 最初からめくり直す") as HTMLButtonElement;
+    again.type = "button";
+    again.addEventListener("click", () => {
+      verdicts = [];
+      returning = false;
+      setChoice(undefined); // めくり直すので、前の答えは消す
+      render();
+      live.textContent = "1枚目からめくり直します。";
+    });
+    const foot = el("div", "next-deck__foot");
+    foot.appendChild(again);
+    body.appendChild(foot);
   }
 
-  function summaryText(): string {
-    if (stats.kind === "loading") return "ほかの人の選んだ割合を読み込んでいます…";
-    if (stats.kind === "failed") return "ほかの人の選んだ割合を読み込めませんでした。カードはそのまま選べます。";
-    if (!stats.data.available) return "選んだ人がまだ少ないため、割合は集計中です。";
-    return `割合は、同じタイプでこれまでに選んだ ${stats.data.people}人の内訳です（1時間ごとに更新）。`;
+  // ---------------------------------------------------------------- 操作
+  function decide(verdict: Verdict, face: HTMLElement): void {
+    if (busy) return;
+    const card = cards[verdicts.length];
+    busy = true;
+    face.classList.add(verdict === "keep" ? "is-out-right" : "is-out-left");
+    window.setTimeout(
+      () => {
+        busy = false;
+        verdicts = [...verdicts, verdict];
+        // 5 枚とも「パス」なら、全部パスを答えにする
+        if (verdicts.length === cards.length && kept().length === 0) setChoice({ cardId: null });
+        render();
+        live.textContent =
+          getChoice()?.cardId === null && verdicts.length === cards.length
+            ? "5枚ともパスしました。このまま事後アンケートへ進めます。"
+            : `「${card.name}」を${verdict === "keep" ? "気になるに残しました" : "パスしました"}。`;
+        body.querySelector<HTMLButtonElement>(".next-deck__keep, .next-deck__choice")?.focus({ preventScroll: true });
+      },
+      reducedMotion() ? 0 : FLY_MS
+    );
   }
 
-  function select(card: NextCard, index: number): void {
+  function select(card: NextCard): void {
     const changed = getChoice() !== undefined;
     const snapshotAt = stats.kind === "loaded" && stats.data.available ? stats.data.generated_at : undefined;
     setChoice({ cardId: card.id, snapshotAt });
-    renderCards();
+    render();
     live.textContent = `「${card.name}」を${changed ? "選び直しました" : "選びました"}。`;
-    // 作り直したので、押したボタンにフォーカスを戻す
-    track.querySelectorAll<HTMLButtonElement>(".next-card__choose")[index]?.focus({ preventScroll: true });
+    body.querySelector<HTMLButtonElement>(`.next-deck__choice[data-card-id="${card.id}"]`)?.focus({ preventScroll: true });
   }
 
-  // ---------------------------------------------------------------- スクロール
-  const slideLeft = (i: number): number => {
-    const first = track.children[0] as HTMLElement | undefined;
-    const slide = track.children[i] as HTMLElement | undefined;
-    return slide && first ? slide.offsetLeft - first.offsetLeft : 0;
-  };
-
-  function goTo(i: number): void {
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    track.scrollTo?.({ left: slideLeft(i), behavior: reduce ? "auto" : "smooth" });
-  }
-
-  /** スクロール位置から、いま左端にあるカードを求めて、前後ボタンと点を合わせる。 */
-  function updateNav(): void {
-    const lefts = cards.map((_, i) => slideLeft(i));
-    let idx = 0;
-    lefts.forEach((l, i) => {
-      if (Math.abs(l - track.scrollLeft) < Math.abs(lefts[idx] - track.scrollLeft)) idx = i;
+  /** 指でカードを左右に動かし、一定の距離を超えたら振り分ける */
+  function enableSwipe(face: HTMLElement): void {
+    let startX: number | undefined;
+    let dx = 0;
+    face.addEventListener("pointerdown", (e) => {
+      startX = e.clientX;
+      dx = 0;
+      face.setPointerCapture?.(e.pointerId);
+      face.classList.add("is-dragging");
     });
-    current = idx;
-    prev.disabled = track.scrollLeft <= 4;
-    next.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
-    Array.from(dots.children).forEach((d, i) => d.setAttribute("aria-current", String(i === idx)));
+    face.addEventListener("pointermove", (e) => {
+      if (startX === undefined) return;
+      dx = e.clientX - startX;
+      face.style.setProperty("--dx", `${dx}px`);
+      face.style.setProperty("--rot", `${dx / 18}deg`);
+      face.style.setProperty("--keep", String(Math.max(0, Math.min(1, dx / SWIPE_DISTANCE))));
+      face.style.setProperty("--pass", String(Math.max(0, Math.min(1, -dx / SWIPE_DISTANCE))));
+    });
+    const end = (): void => {
+      if (startX === undefined) return;
+      startX = undefined;
+      face.classList.remove("is-dragging");
+      if (Math.abs(dx) >= SWIPE_DISTANCE) return decide(dx > 0 ? "keep" : "pass", face);
+      face.style.removeProperty("--dx");
+      face.style.removeProperty("--rot");
+      face.style.removeProperty("--keep");
+      face.style.removeProperty("--pass");
+    };
+    face.addEventListener("pointerup", end);
+    face.addEventListener("pointercancel", end);
   }
 
-  let frame = 0;
-  track.addEventListener(
-    "scroll",
-    () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(updateNav);
-    },
-    { passive: true }
-  );
-  prev.addEventListener("click", () => goTo(Math.max(0, current - 1)));
-  next.addEventListener("click", () => goTo(Math.min(cards.length - 1, current + 1)));
-  track.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      goTo(Math.min(cards.length - 1, current + 1));
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      goTo(Math.max(0, current - 1));
-    }
-  });
-  // Tab でカードの中のボタンに移ったとき、そのカードが見切れていれば見えるところまで送る
-  track.addEventListener("focusin", (e) => {
-    const slide = (e.target as HTMLElement).closest(".next-action__slide");
-    if (slide && !isFullyVisible(slide)) goTo(Array.from(track.children).indexOf(slide));
-  });
-
-  function isFullyVisible(slide: Element): boolean {
-    const s = slide.getBoundingClientRect();
-    const t = track.getBoundingClientRect();
-    if (t.width === 0) return true; // 描画前 (テスト環境など) は見えているものとして扱う
-    return s.left >= t.left - 2 && s.right <= t.right + 2;
-  }
-
-  renderCards();
-  // 選んであるカードがあれば、そのカードを見せておく
-  const chosenIndex = cards.findIndex((c) => c.id === getChoice()?.cardId);
-  if (chosenIndex > 0) requestAnimationFrame(() => (track.scrollLeft = slideLeft(chosenIndex)));
+  render();
 
   void apiClient.getNextCardStats(typeId).then((res) => {
     if (!section.isConnected) return;
     stats = res.ok ? { kind: "loaded", data: res.data } : { kind: "failed" };
-    renderCards();
+    if (!busy) render(); // めくっている途中 (飛んでいく動きの間) でなければ、割合を出し直す
   });
 }
 
-function arrowButton(text: string, label: string): HTMLButtonElement {
-  const b = el("button", "next-action__arrow", text) as HTMLButtonElement;
-  b.type = "button";
-  b.setAttribute("aria-label", label);
-  return b;
+/** 「このカードが出た人の ○% が選んでいます」と、割合のバー */
+function rateRow(rate: number): HTMLElement {
+  const row = el("span", "next-deck__rate");
+  const bar = el("span", "next-deck__rate-bar");
+  bar.setAttribute("aria-hidden", "true");
+  const fill = el("span", "next-deck__rate-fill");
+  fill.style.width = `${Math.max(0, Math.min(100, rate))}%`;
+  bar.appendChild(fill);
+  row.append(el("span", "next-deck__rate-text", `このカードが出た人の ${Math.round(rate)}% が選んでいます`), bar);
+  return row;
+}
+
+function reducedMotion(): boolean {
+  return typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function el(tag: string, className?: string, text?: string): HTMLElement {

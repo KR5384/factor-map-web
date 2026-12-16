@@ -17,7 +17,7 @@ export interface NextCard {
   name: string;
   /** 系統 (動かす・頼る・眺める・ゆるめる・整える・見通す) */
   family: string;
-  /** 問いかけ */
+  /** 具体的な対処法 (2026-12-16 までは問いかけ)。項目名は互換のため prompt のまま */
   prompt: string;
 }
 

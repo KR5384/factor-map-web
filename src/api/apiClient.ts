@@ -38,6 +38,8 @@ export const ENDPOINTS = {
 // ============================================================
 
 export interface PreSurveyRequest {
+  /** P5 このアプリは初めてか (1 初めて / 0 前にも使った) */
+  firstTime: number;
   frequency: number;
   explain: number;
   relation: number;
@@ -150,13 +152,14 @@ export interface PostSurveyRequest {
   /** A群のみ */
   discovery?: number;
   comment?: string;
-  /** 次の一歩カードで選んだカード。選んでいなければ省く */
+  /** 次の一歩カードで選んだカード (全部パスも含む)。カードを出していなければ省く */
   nextCard?: NextCardChoice;
 }
 
 /** 次の一歩カードで選んだもの。API-03 で送り、DB に残す。 */
 export interface NextCardChoice {
-  cardId: number;
+  /** 選んだカードID。5 枚とも「パス」したときは null (2026-12-16 全部パスも答えとして認める) */
+  cardId: number | null;
   /** 選んだときに見せていた割合の generated_at。割合を出せていなければ undefined */
   snapshotAt?: string;
 }
@@ -165,14 +168,15 @@ export interface NextCardChoice {
 export interface NextCardStatsResponse {
   generated_at: string;
   type_id: string;
-  /** 同じタイプでカードを選んだ人数 */
+  /** 集計に入った人数 (事後アンケートまで終え、カードを選ぶか全部パスした人) */
   people: number;
-  /** 割合を出すのに必要な人数 */
+  /** カードごとに割合を出すのに必要な、そのカードが出た人数 */
   min_people: number;
-  /** false の間は cards が空 (人数不足) */
+  /** 5 枚のどれかに割合があれば true */
   available: boolean;
-  /** そのタイプに出す 5 枚 (表示順)。rate は 0〜100 の % */
-  cards: { card_id: number; count: number; rate: number }[];
+  /** そのタイプに出す 5 枚 (表示順)。タイプをまたいでカードごとに数える (2026-12-16)。
+   *  shown = そのカードが出た人数、count = 選んだ人数、rate = 0〜100 の % (出た人が少ない間は null) */
+  cards: { card_id: number; shown: number; count: number; rate: number | null }[];
 }
 
 export interface PostSurveyResponse {
@@ -199,6 +203,7 @@ export function toApiAnswers(answers: DiagnosisAnswers): Record<string, number> 
 export function toViewField(apiField: string | undefined): string | undefined {
   if (!apiField) return undefined;
   const special: Record<string, string> = {
+    pre_first_time: "firstTime",
     pre_frequency: "frequency",
     pre_next_step: "nextStep",
     post_next_step: "nextStep",
@@ -286,6 +291,7 @@ class ApiClientImpl implements ApiClient {
         consent: true,
         consent_version: CONSENT_VERSION,
         client_version: CLIENT_VERSION,
+        pre_first_time: req.firstTime,
         pre_frequency: req.frequency,
         pre_explain: req.explain,
         pre_relation: req.relation,
@@ -357,7 +363,9 @@ class ApiClientImpl implements ApiClient {
     };
     if (req.fit !== undefined) body.post_fit = req.fit;
     if (req.discovery !== undefined) body.post_discovery = req.discovery;
-    if (req.nextCard) {
+    if (req.nextCard?.cardId === null) {
+      body.next_card_all_pass = true;
+    } else if (req.nextCard) {
       body.next_card_id = req.nextCard.cardId;
       if (req.nextCard.snapshotAt) body.next_card_snapshot_at = req.nextCard.snapshotAt;
     }

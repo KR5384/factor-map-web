@@ -2,8 +2,9 @@
  * アンケートの設問定義と入力チェック (事前 F-04 / 事後 F-14)
  *
  * 設問は Box「12_現状整理/事前事後アンケート案.md」(2026-11-11 改訂) に準拠する。
- *   事前: P0 頻度 / P1 説明できる / P2 つながりが分かる / P4 次に何をしたらいいか分かる / P3 原因 (複数選択) / 年代 (任意)
+ *   事前: P5 初めてか / P0 頻度 / P1 説明できる / P2 つながりが分かる / P4 次に何をしたらいいか分かる / P3 原因 (複数選択) / 年代 (任意)
  *   事後: A1 説明できる / A2 つながりが分かる / A5 次に何をしたらいいか分かる / A3 当てはまる / A4 気づいた / 感想 (任意)
+ * P5 (このアプリは初めてか) は 2026-12-16 に追加し、事前の最初に置く。v1 に答えた人が v2 にも答えたかを分けるため。
  * P4・A5 は 2026-12 に追加した事前・事後共通の設問。既存の番号をずらさないよう末尾の番号にし、表示は P2・A2 の直後に置く。
  * B群 (比較群) は結果を見る前に事後アンケートに答えるため A3・A4 を聞かない。
  */
@@ -50,6 +51,12 @@ export const AGREE_OPTIONS: Option<number>[] = [
 ];
 
 /** P0 頻度 (1〜4) */
+/** P5 このアプリは初めてか (1 初めて / 0 前にも使った) */
+export const FIRST_TIME_OPTIONS: Option<number>[] = [
+  { value: 1, label: "はい、初めて" },
+  { value: 0, label: "いいえ、前にも使ったことがある" },
+];
+
 export const FREQUENCY_OPTIONS: Option<number>[] = [
   { value: 1, label: "よくある" },
   { value: 2, label: "ときどきある" },
@@ -93,6 +100,7 @@ export const COMMENT_MAX_LENGTH = 200;
 // ============================================================
 
 export interface PreSurveyInput {
+  firstTime?: number;
   frequency?: number;
   explain?: number;
   relation?: number;
@@ -101,7 +109,7 @@ export interface PreSurveyInput {
   ageGroup?: string;
 }
 
-export type PreSurveyField = "frequency" | "explain" | "relation" | "nextStep" | "causes" | "ageGroup";
+export type PreSurveyField = "firstTime" | "frequency" | "explain" | "relation" | "nextStep" | "causes" | "ageGroup";
 
 export interface PostSurveyInput {
   explain?: number;
@@ -133,6 +141,7 @@ function isIn<T>(value: T | undefined, options: Option<T>[]): boolean {
 /** 事前アンケートの未入力・不正な項目を返す (空なら送信できる) */
 export function validatePreSurvey(input: PreSurveyInput): PreSurveyField[] {
   const invalid: PreSurveyField[] = [];
+  if (!isIn(input.firstTime, FIRST_TIME_OPTIONS)) invalid.push("firstTime");
   if (!isIn(input.frequency, FREQUENCY_OPTIONS)) invalid.push("frequency");
   if (!isValidScale(input.explain)) invalid.push("explain");
   if (!isValidScale(input.relation)) invalid.push("relation");

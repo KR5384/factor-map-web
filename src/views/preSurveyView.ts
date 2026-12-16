@@ -1,7 +1,7 @@
 /**
  * PreSurveyView (事前アンケート画面 F-03 / F-04)
  *
- * 設問は事前事後アンケート案 (2026-11-11 改訂) の P0〜P3＋年代と、2026-12 に追加した P4 (P2 の直後に表示)。
+ * 設問は事前事後アンケート案 (2026-11-11 改訂) の P0〜P3＋年代と、2026-12 に追加した P4 (P2 の直後に表示)・P5 (最初に表示)。
  * 送信すると API-01 で利用同意と回答が保存され、診断ID・群・テストモードかが返る。
  * 成功したら onSuccess で診断IDなどを呼び出し側へ渡し、質問画面へ進む。
  */
@@ -10,6 +10,7 @@ import type { ApiClient, PreSurveyResponse } from "@/api/apiClient";
 import {
   AGE_OPTIONS,
   CAUSE_OPTIONS,
+  FIRST_TIME_OPTIONS,
   FREQUENCY_OPTIONS,
   EXPLAIN_OPTIONS,
   UNDERSTAND_OPTIONS,
@@ -71,6 +72,13 @@ export function createPreSurveyView(container: HTMLElement, deps: PreSurveyViewD
     form.noValidate = true;
 
     form.append(
+      createRadioGroup({
+        field: "firstTime",
+        legend: "このアプリで診断するのは初めてですか",
+        name: "pre-first-time",
+        options: FIRST_TIME_OPTIONS,
+        onSelect: (v) => (input.firstTime = v),
+      }),
       createRadioGroup({
         field: "frequency",
         legend: "最近、もやもやを感じることはありますか",
@@ -153,6 +161,7 @@ export function createPreSurveyView(container: HTMLElement, deps: PreSurveyViewD
       submit.disabled = true;
       try {
         const res = await deps.apiClient.postPreSurvey({
+          firstTime: input.firstTime as number,
           frequency: input.frequency as number,
           explain: input.explain as number,
           relation: input.relation as number,

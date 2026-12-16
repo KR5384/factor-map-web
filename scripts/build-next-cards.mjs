@@ -2,7 +2,7 @@
  * 次の一歩カードの CSV → public/next-cards.json（と API の入力チェック用の一覧）
  *
  * 元データ（行動カード-selected から取り込んだもの）:
- *   - src/data/next_cards.csv      カード 20 枚。列: ID, カード名, 系統, 問いかけ（案）
+ *   - src/data/next_cards.csv      カード 20 枚。列: ID, カード名, 系統, 対処法（案） (2026-12-16 に問いかけから具体的な対処法へ変更)
  *   - src/data/next_card_types.csv タイプごとの 5 枚。列: タイプID, カード1ID〜カード5ID（カード1名〜5名は照合にだけ使う）
  *
  * 使い方:
@@ -45,7 +45,7 @@ export function csvToNextCards(cardsText, typesText) {
   const errors = [];
 
   const c = table(cardsText);
-  const [idCol, nameCol, familyCol, promptCol] = [c.col("ID"), c.col("カード名"), c.col("系統"), c.col("問いかけ（案）", "問いかけ")];
+  const [idCol, nameCol, familyCol, promptCol] = [c.col("ID"), c.col("カード名"), c.col("系統"), c.col("対処法（案）", "対処法", "問いかけ（案）", "問いかけ")];
   const cards = [];
   c.rows.forEach((r, i) => {
     const at = `next_cards.csv ${i + 2} 行目`;
