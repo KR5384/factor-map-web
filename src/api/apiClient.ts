@@ -4,7 +4,8 @@
  * factor-map-api の API仕様書 (Box: 10_アプリ開発/API仕様書.xlsx) に準拠する。
  *   API-01 POST /api/v1/surveys/pre       利用同意＋事前アンケート (診断IDが発行される)
  *   API-02 POST /api/v1/factor-analyses   20問の回答を送り、採点結果を受け取る
- *   API-03 POST /api/v1/surveys/post      事後アンケート
+ *   API-03 POST /api/v1/surveys/post      事後アンケート (次の一歩カードで選んだカードも一緒に送る)
+ *   GET /api/v1/stats/hidden-map / next-cards   Tips・次の一歩カードの集計
  *
  * - 画面側には共通の {@link ApiResponse} で返す (成功: data / 失敗: error)
  * - 10 秒でタイムアウトし、通信失敗・HTTP エラーは {@link ErrorHandler} へ通知する (F-20)
@@ -29,6 +30,7 @@ export const ENDPOINTS = {
   diagnosis: "/api/v1/factor-analyses",
   postSurvey: "/api/v1/surveys/post",
   hiddenMap: "/api/v1/stats/hidden-map",
+  nextCards: "/api/v1/stats/next-cards",
 } as const;
 
 // ============================================================
@@ -148,6 +150,29 @@ export interface PostSurveyRequest {
   /** A群のみ */
   discovery?: number;
   comment?: string;
+  /** 次の一歩カードで選んだカード。選んでいなければ省く */
+  nextCard?: NextCardChoice;
+}
+
+/** 次の一歩カードで選んだもの。API-03 で送り、DB に残す。 */
+export interface NextCardChoice {
+  cardId: number;
+  /** 選んだときに見せていた割合の generated_at。割合を出せていなければ undefined */
+  snapshotAt?: string;
+}
+
+/** GET /api/v1/stats/next-cards のレスポンス (バックエンドの形のまま)。 */
+export interface NextCardStatsResponse {
+  generated_at: string;
+  type_id: string;
+  /** 同じタイプでカードを選んだ人数 */
+  people: number;
+  /** 割合を出すのに必要な人数 */
+  min_people: number;
+  /** false の間は cards が空 (人数不足) */
+  available: boolean;
+  /** そのタイプに出す 5 枚 (表示順)。rate は 0〜100 の % */
+  cards: { card_id: number; count: number; rate: number }[];
 }
 
 export interface PostSurveyResponse {
@@ -215,6 +240,11 @@ export interface ApiClient {
    * 取れなくても Tips は一般的な文で続けるので、ErrorHandler には通知しない。
    */
   getHiddenMap(): Promise<ApiResponse<HiddenMapResponse>>;
+  /**
+   * 次の一歩カードの割合を取る (タイプごと)。
+   * 取れなくてもカードは選べるので、ErrorHandler には通知しない。
+   */
+  getNextCardStats(typeId: string): Promise<ApiResponse<NextCardStatsResponse>>;
 }
 
 // ============================================================
@@ -285,18 +315,27 @@ class ApiClientImpl implements ApiClient {
   }
 
   async getHiddenMap(): Promise<ApiResponse<HiddenMapResponse>> {
+    return this.getStats<HiddenMapResponse>(ENDPOINTS.hiddenMap);
+  }
+
+  async getNextCardStats(typeId: string): Promise<ApiResponse<NextCardStatsResponse>> {
+    return this.getStats<NextCardStatsResponse>(`${ENDPOINTS.nextCards}?type_id=${encodeURIComponent(typeId)}`);
+  }
+
+  /** 集計の GET。テストモードならテストデータも含めた集計を取る。失敗しても ErrorHandler には通知しない。 */
+  private async getStats<T>(path: string): Promise<ApiResponse<T>> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const headers: Record<string, string> = {};
       if (this.testMode()) headers["X-Test-Mode"] = "1";
-      const res = await this.fetchFn(`${this.baseUrl}${ENDPOINTS.hiddenMap}`, {
+      const res = await this.fetchFn(`${this.baseUrl}${path}`, {
         method: "GET",
         headers,
         signal: controller.signal,
       });
-      if (!res.ok) return await parseError<HiddenMapResponse>(res);
-      return { ok: true, data: (await res.json()) as HiddenMapResponse };
+      if (!res.ok) return await parseError<T>(res);
+      return { ok: true, data: (await res.json()) as T };
     } catch (cause) {
       return {
         ok: false,
@@ -318,6 +357,10 @@ class ApiClientImpl implements ApiClient {
     };
     if (req.fit !== undefined) body.post_fit = req.fit;
     if (req.discovery !== undefined) body.post_discovery = req.discovery;
+    if (req.nextCard) {
+      body.next_card_id = req.nextCard.cardId;
+      if (req.nextCard.snapshotAt) body.next_card_snapshot_at = req.nextCard.snapshotAt;
+    }
     const res = await this.post<{ diagnosis_id: string }>(ENDPOINTS.postSurvey, body);
     if (!res.ok) return res;
     return { ok: true, data: { diagnosisId: res.data.diagnosis_id } };

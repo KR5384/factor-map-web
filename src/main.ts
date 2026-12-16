@@ -15,7 +15,8 @@
  *   5. Router.onNavigate で各 ViewName に対応する View を #app へ描画する。
  *
  * 画面遷移フロー:
- *   Top → About → Consent → PreSurvey → Questions → Result → PostSurvey → Complete
+ *   Top → About → Consent → PreSurvey → Questions → Result → NextAction → PostSurvey → Complete
+ *   (NextAction はタイプがあるときだけ。全部0点やカード定義が読めないときは Result から PostSurvey へ)
  *
  * フレームワーク非依存の Vanilla TS で実装する。
  */
@@ -26,7 +27,15 @@ import { createDiagnosisStore } from "@/store/diagnosisStore";
 import type { Group } from "@/store/surveyStore";
 import type { FactorMeta } from "@/engine/diagnose";
 import { createErrorHandler } from "@/api/errorHandler";
-import { createApiClient, type HiddenMapResponse, type TipsRecord, type TipsVariant } from "@/api/apiClient";
+import {
+  createApiClient,
+  type HiddenMapResponse,
+  type NextCardChoice,
+  type TipsRecord,
+  type TipsVariant,
+} from "@/api/apiClient";
+import { loadNextCards, type NextCardCatalog } from "@/engine/nextCards";
+import { renderNextActionView } from "@/views/nextActionView";
 import { renderTipsLoading, renderTipsView, TIPS_AFTER_QUESTION } from "@/views/tipsView";
 import { isFactorOrderValid } from "@/api/resultMapping";
 import { loadTypeCatalog, type TypeCatalog } from "@/engine/typeCatalog";
@@ -57,6 +66,7 @@ const PAGE_TITLES: Record<ViewName, string> = {
   preSurvey: "事前アンケート",
   questions: "質問に答える",
   result: "診断結果",
+  nextAction: "次の一歩",
   postSurvey: "事後アンケート",
   complete: "診断が完了しました",
 };
@@ -68,6 +78,7 @@ const FLOW_STEPS: readonly ViewName[] = [
   "preSurvey",
   "questions",
   "result",
+  "nextAction",
   "postSurvey",
 ];
 
@@ -179,6 +190,17 @@ interface DiagnosisInfo {
   preCauses: number[];
   /** 診断途中の Tips で見せたもの。まだ出していなければ undefined (1 回だけ出す) */
   tips?: TipsRecord;
+  /** 診断結果のタイプID。全部0点なら null、まだ結果を出していなければ undefined */
+  typeId?: string | null;
+  /** 次の一歩カードで選んだもの (事後アンケートで一緒に送る) */
+  nextCard?: NextCardChoice;
+}
+
+function parseNextCard(value: unknown): NextCardChoice | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { cardId, snapshotAt } = value as { cardId?: unknown; snapshotAt?: unknown };
+  if (!Number.isInteger(cardId)) return undefined;
+  return { cardId: cardId as number, snapshotAt: typeof snapshotAt === "string" ? snapshotAt : undefined };
 }
 
 const TIPS_VARIANTS: readonly TipsVariant[] = ["aware", "hidden", "other", "generic", "no_data"];
@@ -214,6 +236,8 @@ function loadDiagnosisInfo(): DiagnosisInfo | undefined {
         isTest: parsed.isTest === true,
         preCauses,
         tips: parseTips(parsed.tips),
+        typeId: typeof parsed.typeId === "string" || parsed.typeId === null ? parsed.typeId : undefined,
+        nextCard: parseNextCard(parsed.nextCard),
       };
     }
   } catch {
@@ -273,6 +297,15 @@ async function bootstrap(): Promise<void> {
     console.error(error);
     return;
   }
+
+  // 次の一歩カードの定義。読めなくても診断は続け、そのときは次の一歩の画面を飛ばす。
+  let nextCards: NextCardCatalog | undefined;
+  try {
+    nextCards = await loadNextCards();
+  } catch (error) {
+    console.error(error);
+  }
+  const cardsFor = (typeId: string | null | undefined) => (typeId && nextCards ? nextCards.cardsFor(typeId) : []);
 
   // ---- 2. sessionId を生成 (起動時に一意発行) ----
   const appState: AppState = {
@@ -425,10 +458,44 @@ async function bootstrap(): Promise<void> {
           getDiagnosisId: () => appState.diagnosis?.diagnosisId,
           getTips: () => appState.diagnosis?.tips,
           navigateToPostSurvey: () => router.navigate("postSurvey"),
+          canShowNextAction: (typeId) => cardsFor(typeId).length > 0,
+          navigateToNextAction: () => router.navigate("nextAction"),
+          onTypeDecided: (typeId) => {
+            const info = appState.diagnosis;
+            if (!info || info.typeId === typeId) return;
+            info.typeId = typeId;
+            info.nextCard = undefined; // タイプが変われば、前に選んだカードは使えない
+            saveDiagnosisInfo(info);
+          },
           navigateToTop: () => router.navigate("top"),
         });
         // enter は API-02 で採点→描画を行う非同期処理。
         void resultView.enter();
+        break;
+      }
+
+      case "nextAction": {
+        const info = appState.diagnosis;
+        const typeId = info?.typeId;
+        const cards = cardsFor(typeId);
+        if (!info || !typeId || cards.length === 0) {
+          // 出せるカードが無い (結果を見ていない・定義が読めない) ときは事後アンケートへ
+          router.navigate("postSurvey");
+          break;
+        }
+        renderNextActionView(app, {
+          apiClient,
+          typeId,
+          typeName: typeCatalog.get(typeId)?.name,
+          cards,
+          getChoice: () => info.nextCard,
+          setChoice: (choice) => {
+            info.nextCard = choice;
+            saveDiagnosisInfo(info);
+          },
+          navigateToResult: () => router.navigate("result"),
+          navigateToPostSurvey: () => router.navigate("postSurvey"),
+        });
         break;
       }
 
@@ -437,6 +504,7 @@ async function bootstrap(): Promise<void> {
           apiClient,
           getDiagnosisId: () => appState.diagnosis?.diagnosisId,
           getGroup: () => appState.diagnosis?.group ?? "A",
+          getNextCard: () => appState.diagnosis?.nextCard,
           // Req 12.7 / 13.1: 保存成功後に完了画面へ遷移する。
           navigateToComplete: () => router.navigate("complete"),
         });

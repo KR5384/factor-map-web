@@ -28,7 +28,7 @@ const CATEGORY_COUNT = 10;
 const MAX_ARITY = 3;
 
 /** CSV を行×列に分ける (ダブルクォートで囲んだ値の中のカンマ・改行にも対応)。 */
-function parseCsv(text) {
+export function parseCsv(text) {
   const rows = [];
   let row = [];
   let cell = "";

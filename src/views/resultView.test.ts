@@ -35,7 +35,10 @@ function response(scores: number[], extra: Partial<FactorAnalysisResponse>): Fac
 }
 
 /** API-02 が data を返す前提で結果画面を描く。 */
-async function render(data: FactorAnalysisResponse): Promise<HTMLElement> {
+async function render(
+  data: FactorAnalysisResponse,
+  extra: Partial<Parameters<typeof createResultView>[1]> = {}
+): Promise<HTMLElement> {
   const container = document.createElement("div");
   const store = { snapshot: () => ({}), getSessionId: () => "s-1" } as unknown as DiagnosisStore;
   const apiClient = {
@@ -50,6 +53,7 @@ async function render(data: FactorAnalysisResponse): Promise<HTMLElement> {
     getDiagnosisId: () => "d-1",
     navigateToPostSurvey: () => {},
     navigateToTop: () => {},
+    ...extra,
   });
   await view.enter();
   return container;
@@ -89,29 +93,35 @@ describe("結果画面", () => {
     // 画面の主見出しは h1。タイプの要因には文字の印も付ける (色だけに頼らない)。
     expect(text(root, "h1")).toBe("診断結果");
     expect(root.querySelectorAll(".factor__type-tag")).toHaveLength(2);
-    // オレンジ (タイプの要因) の説明は開いたまま、ほかは畳んで「開く」で見せる。
-    const body = (id: string) => root.querySelector<HTMLElement>(`#factor-body-${id}`)!;
-    expect(body("info_overload").hidden).toBe(false);
-    expect(body("rumination").hidden).toBe(false);
-    const toggles = root.querySelectorAll<HTMLButtonElement>(".factor__toggle");
-    expect(toggles).toHaveLength(3);
+    // 説明は最初は全部閉じておき、見出しのボタンで開く (2026-12-16 決定)。
+    const bodies = [...root.querySelectorAll<HTMLElement>(".factor__body")];
+    expect(bodies).toHaveLength(5);
+    expect(bodies.every((b) => b.hidden)).toBe(true);
+    const toggles = root.querySelectorAll<HTMLButtonElement>(".factor__label > .factor__toggle");
+    expect(toggles).toHaveLength(5);
     const toggle = toggles[0]!;
-    const closedBody = root.querySelector<HTMLElement>(`#${toggle.getAttribute("aria-controls")}`)!;
-    expect(closedBody.hidden).toBe(true);
+    const body = root.querySelector<HTMLElement>(`#${toggle.getAttribute("aria-controls")}`)!;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.textContent).toBe("開く");
     toggle.click();
-    expect(closedBody.hidden).toBe(false);
+    expect(body.hidden).toBe(false);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.textContent).toBe("閉じる");
+    // 閉じていても、印とスコアは見えている
+    expect(root.querySelector('.factor[data-factor-id="rumination"] .factor__meta .factor__type-tag')).not.toBeNull();
+    // すべて開く → 全部開いたら「すべて閉じる」
+    const all = root.querySelector<HTMLButtonElement>(".factor-tools__all")!;
+    expect(all.textContent).toBe("すべて開く");
+    all.click();
+    expect(bodies.every((b) => !b.hidden)).toBe(true);
+    expect(all.textContent).toBe("すべて閉じる");
+    all.click();
+    expect(bodies.every((b) => b.hidden)).toBe(true);
     expect(root.querySelector(".moyamoya-map")?.getAttribute("aria-label")).toContain(
       "タイプを決めた要因は 情報過多/認知負荷、反すう/考え続ける状態。"
     );
-    // 要因詳細の見出しは「表示名（タイプ名）」。括弧を二重にしない。
-    const heading = root.querySelector('.factor[data-factor-id="info_overload"] .factor__label')!;
-    expect(heading.firstChild?.textContent).toBe(
-      `情報過多/認知負荷（${typeCatalog.get("03")!.name}）`
-    );
+    // 要因詳細の見出しは表示名、その下に単独タイプ名を添える。
+    const heading = root.querySelector('.factor[data-factor-id="info_overload"] .factor__name')!;
+    expect(heading.firstChild?.textContent).toBe("情報過多/認知負荷");
+    expect(heading.querySelector(".factor__sub")?.textContent).toBe(typeCatalog.get("03")!.name);
     expect(root.querySelector(".result-view__low")).toBeNull();
   });
 
@@ -156,5 +166,50 @@ describe("結果画面", () => {
     expect(root.querySelector(".bubble")).toBeNull();
     expect(root.querySelector(".factor-details")).toBeNull();
     expect(root.querySelector(".result-view__next")).not.toBeNull();
+  });
+});
+
+describe("結果画面の下のボタン", () => {
+  const typed = response([10, 10, 80, 10, 75, 10, 10, 10, 72, 10], {
+    circles: ranked([[3, 80], [5, 75], [9, 72]]),
+    type_categories: ranked([[3, 80], [5, 75], [9, 72]]),
+    main_category_id: 3,
+    result_type_id: "03-05-09",
+  });
+
+  it("カードを出せるタイプなら「次へ進む」で次の一歩の画面へ。タイプも知らせる", async () => {
+    const calls: string[] = [];
+    const root = await render(typed, {
+      canShowNextAction: () => true,
+      navigateToNextAction: (t) => calls.push(`next:${t}`),
+      navigateToPostSurvey: () => calls.push("post"),
+      onTypeDecided: (t) => calls.push(`type:${t}`),
+    });
+    const button = root.querySelector<HTMLButtonElement>(".result-view__next")!;
+    expect(button.textContent).toBe("次へ進む");
+    button.click();
+    expect(calls).toEqual(["type:03-05-09", "next:03-05-09"]);
+  });
+
+  it("カードを出せないときは、これまでどおり事後アンケートへ", async () => {
+    const calls: string[] = [];
+    const root = await render(typed, {
+      canShowNextAction: () => false,
+      navigateToPostSurvey: () => calls.push("post"),
+    });
+    const button = root.querySelector<HTMLButtonElement>(".result-view__next")!;
+    expect(button.textContent).toBe("事後アンケートへ進む");
+    button.click();
+    expect(calls).toEqual(["post"]);
+  });
+
+  it("全部0点はタイプ null を知らせ、事後アンケートへ", async () => {
+    const types: (string | null)[] = [];
+    const root = await render(response(Array(10).fill(0), { low_moyamoya: true }), {
+      canShowNextAction: () => true,
+      onTypeDecided: (t) => types.push(t),
+    });
+    expect(types).toEqual([null]);
+    expect(root.querySelector(".result-view__next")?.textContent).toBe("事後アンケートへ進む");
   });
 });

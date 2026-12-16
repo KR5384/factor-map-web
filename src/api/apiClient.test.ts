@@ -214,4 +214,41 @@ describe("postPostSurvey", () => {
     await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4, comment: "   " });
     expect(calls[0].body).toEqual({ diagnosis_id: "d-1", post_explain: 4, post_relation: 3, post_next_step: 4, post_comment: null });
   });
+
+  it("次の一歩カードを選んでいれば next_card_id と割合の時刻を送る", async () => {
+    const { fn, calls } = fakeFetch(200, { diagnosis_id: "d-1", status: "completed" });
+    await client(fn).postPostSurvey({
+      diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4,
+      nextCard: { cardId: 9, snapshotAt: "2026-12-16T03:00:00Z" },
+    });
+    expect(calls[0].body.next_card_id).toBe(9);
+    expect(calls[0].body.next_card_snapshot_at).toBe("2026-12-16T03:00:00Z");
+
+    // 割合を出せていなければ時刻は送らない。選んでいなければどちらも送らない
+    await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4, nextCard: { cardId: 6 } });
+    expect(calls[1].body.next_card_id).toBe(6);
+    expect("next_card_snapshot_at" in calls[1].body).toBe(false);
+    await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4 });
+    expect("next_card_id" in calls[2].body).toBe(false);
+  });
+});
+
+describe("getNextCardStats", () => {
+  it("タイプIDを付けて GET し、失敗しても ErrorHandler には通知しない", async () => {
+    const data = { generated_at: "2026-12-16T03:00:00Z", type_id: "03-05-09", people: 0, min_people: 30, available: false, cards: [] };
+    const urls: string[] = [];
+    const ok = vi.fn(async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(data), { status: 200 });
+    }) as unknown as FetchFn;
+    const res = await client(ok).getNextCardStats("03-05-09");
+    expect(urls[0]).toBe("https://api.example/api/v1/stats/next-cards?type_id=03-05-09");
+    expect(res.ok && res.data).toEqual(data);
+
+    const sink = vi.fn();
+    const failing = vi.fn(async () => new Response("{}", { status: 404 })) as unknown as FetchFn;
+    const c = createApiClient({ baseUrl: "https://api.example", errorHandler: createErrorHandler({ sink }), fetchFn: failing });
+    expect((await c.getNextCardStats("03-05-09")).ok).toBe(false);
+    expect(sink).not.toHaveBeenCalled();
+  });
 });

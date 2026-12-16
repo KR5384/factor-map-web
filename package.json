@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build-types.mjs --check && tsc --noEmit && vite build",
+    "build": "node scripts/build-types.mjs --check && node scripts/build-next-cards.mjs --check && tsc --noEmit && vite build",
     "build:types": "node scripts/build-types.mjs",
+    "build:next-cards": "node scripts/build-next-cards.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

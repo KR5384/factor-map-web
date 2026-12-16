@@ -3,10 +3,10 @@
  *
  * 設問は事前事後アンケート案 (2026-11-11 改訂) の A1〜A4＋感想と、2026-12 に追加した A5 (A2 の直後に表示)。
  * B群 (比較群) は結果を見る前に答えるので A3・A4 を表示しない。
- * 送信すると API-03 で保存され、完了画面へ進む。
+ * 送信すると API-03 で保存され、完了画面へ進む。次の一歩カードで選んだカードがあれば一緒に送る。
  */
 
-import type { ApiClient } from "@/api/apiClient";
+import type { ApiClient, NextCardChoice } from "@/api/apiClient";
 import {
   COMMENT_MAX_LENGTH,
   AGREE_OPTIONS,
@@ -29,6 +29,8 @@ export interface PostSurveyViewOptions {
   getDiagnosisId: () => string | undefined;
   /** API-01 で振られた群 */
   getGroup: () => Group;
+  /** 次の一歩カードで選んだもの。選んでいなければ undefined */
+  getNextCard?: () => NextCardChoice | undefined;
   navigateToComplete: () => void;
 }
 
@@ -158,6 +160,7 @@ export function renderPostSurveyView(container: HTMLElement, options: PostSurvey
         fit: group === "A" ? input.fit : undefined,
         discovery: group === "A" ? input.discovery : undefined,
         comment: input.comment,
+        nextCard: options.getNextCard?.(),
       });
       if (res.ok) {
         navigateToComplete();

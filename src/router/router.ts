@@ -28,6 +28,7 @@ export type ViewName =
   | "preSurvey"
   | "questions"
   | "result"
+  | "nextAction"
   | "postSurvey"
   | "complete";
 
@@ -39,6 +40,7 @@ const CONSENT_GATED_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
   "preSurvey",
   "questions",
   "result",
+  "nextAction",
   "postSurvey",
   "complete",
 ]);
@@ -50,6 +52,7 @@ const CONSENT_GATED_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
 const COMPLETE_FORBIDDEN_BACK_VIEWS: ReadonlySet<ViewName> = new Set<ViewName>([
   "preSurvey",
   "questions",
+  "nextAction",
   "postSurvey",
 ]);
 

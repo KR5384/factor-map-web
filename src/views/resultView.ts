@@ -77,8 +77,14 @@ export interface ResultViewDeps {
   getDiagnosisId: () => string | undefined;
   /** 診断途中の Tips で見せたもの (API-02 で一緒に送る)。Tips を出していなければ undefined。 */
   getTips?: () => TipsRecord | undefined;
-  /** 事後アンケート画面への遷移。 */
+  /** 事後アンケート画面への遷移 (次の一歩カードを出さないとき)。 */
   navigateToPostSurvey: () => void;
+  /** 次の一歩カードを出せるタイプか (カードの定義が読めていて、そのタイプのカードがある)。 */
+  canShowNextAction?: (typeId: string) => boolean;
+  /** 次の一歩カードの画面への遷移。 */
+  navigateToNextAction?: (typeId: string) => void;
+  /** 結果のタイプが決まったときに呼ぶ (全部0点なら null)。 */
+  onTypeDecided?: (typeId: string | null) => void;
   /** 最初からやり直す (トップ画面へ)。 */
   navigateToTop: () => void;
 }
@@ -138,6 +144,7 @@ function persistAnswers(answers: DiagnosisAnswers, sessionId: string): void {
  * - 関連要因IDが空の Factor は関連要因セクションを表示しない (Req 11.4)。
  * - topFactorId に一致する Factor を強調表示する (Req 11.3)。
  * - タイプの要因には印を付ける (data-type="true")。
+ * - 見出しと印・スコアだけを出して説明は畳んでおき、見出しのボタンで開く (2026-12-16 決定)。
  */
 function buildFactorDetails(
   factors: readonly Factor[],
@@ -151,49 +158,58 @@ function buildFactorDetails(
   const list = document.createElement("ol");
   list.className = "factor-details";
 
-  // オレンジ (タイプの要因) の説明は開いたまま、それ以外は畳んで「開く」で見せる。
-  // タイプが無い結果 (全部0点など) では最大要因を開いておく。
-  const isOpenByDefault = (f: Factor): boolean =>
-    typeFactorIds.size > 0 ? typeFactorIds.has(f.id) : f.id === topFactorId;
-
   for (const factor of factors) {
     const isTop = factor.id === topFactorId;
+    const isType = typeFactorIds.has(factor.id);
 
     const item = document.createElement("li");
     item.className = isTop ? "factor factor--top" : "factor";
     item.dataset.factorId = factor.id;
     item.dataset.score = String(factor.score);
-    if (typeFactorIds.has(factor.id)) item.dataset.type = "true";
+    if (isType) item.dataset.type = "true";
 
-    // 見出し (表示名 + 単独タイプ名)。最大要因は強調 (Req 11.3)。
+    // 見出し: 見出しの中のボタンで開閉する (アコーディオン。最初は全部閉じておく)。
+    // 表示名の下に単独タイプ名を添える。最大要因は強調 (Req 11.3)。
+    const bodyId = `factor-body-${factor.id}`;
     const heading = document.createElement("h3");
     heading.className = "factor__label";
-    heading.textContent = factor.typeName
-      ? `${factor.label}（${factor.typeName}）`
-      : factor.label;
     if (isTop) heading.dataset.top = "true";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "factor__toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", bodyId);
+    const name = document.createElement("span");
+    name.className = "factor__name";
+    name.textContent = factor.label;
+    if (factor.typeName) {
+      const sub = document.createElement("span");
+      sub.className = "factor__sub";
+      sub.textContent = factor.typeName;
+      name.appendChild(sub);
+    }
+    const chevron = document.createElement("span");
+    chevron.className = "factor__chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    toggle.append(name, chevron);
+    heading.appendChild(toggle);
     item.appendChild(heading);
 
-    // 印: 最大要因 / タイプの要因 (マップで線で結んだ円)。色だけでなく文字でも示す。
-    const isType = typeFactorIds.has(factor.id);
-    if (isTop || isType) {
-      const tags = document.createElement("p");
-      tags.className = "factor__tags";
-      if (isTop) {
-        const badge = document.createElement("span");
-        badge.className = "factor__top-badge";
-        badge.textContent = "最大要因";
-        tags.appendChild(badge);
-      }
-      if (isType) {
-        const typeTag = document.createElement("span");
-        typeTag.className = "factor__type-tag";
-        typeTag.textContent = "タイプの要因";
-        tags.appendChild(typeTag);
-      }
-      item.appendChild(tags);
+    // 閉じていても見える行: 印 (最大要因 / タイプの要因。色だけでなく文字でも示す) とスコア。
+    const meta = document.createElement("div");
+    meta.className = "factor__meta";
+    if (isTop) {
+      const badge = document.createElement("span");
+      badge.className = "factor__top-badge";
+      badge.textContent = "最大要因";
+      meta.appendChild(badge);
     }
-
+    if (isType) {
+      const typeTag = document.createElement("span");
+      typeTag.className = "factor__type-tag";
+      typeTag.textContent = "タイプの要因";
+      meta.appendChild(typeTag);
+    }
     // スコアは文字で示し、横のバーは同じ内容の見た目の補助 (読み上げない)。
     const score = document.createElement("div");
     score.className = "factor__score";
@@ -208,12 +224,14 @@ function buildFactorDetails(
     meterFill.style.width = `${Math.max(0, Math.min(100, factor.score))}%`;
     meter.appendChild(meterFill);
     score.append(scoreText, meter);
-    item.appendChild(score);
+    meta.appendChild(score);
+    item.appendChild(meta);
 
-    // 説明文と関連要因はまとめて body に入れ、畳めるようにする (Req 11.1 / 11.4)。
+    // 開くと見える: 説明文と関連要因 (Req 11.1 / 11.4)。
     const body = document.createElement("div");
     body.className = "factor__body";
-    body.id = `factor-body-${factor.id}`;
+    body.id = bodyId;
+    body.hidden = true;
     const description = document.createElement("p");
     description.className = "factor__description";
     description.textContent = factor.description;
@@ -243,38 +261,44 @@ function buildFactorDetails(
     }
     item.appendChild(body);
 
-    if (!isOpenByDefault(factor)) {
-      body.hidden = true;
-      item.appendChild(createExpandButton(body, factor.label));
-    }
-
+    toggle.addEventListener("click", () => setOpen(item, body.hidden));
     list.appendChild(item);
   }
 
   return list;
 }
 
-/** 畳んだ説明を開閉するボタン (「開く ∨」/「閉じる ∧」)。 */
-function createExpandButton(body: HTMLElement, label: string): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "factor__toggle";
-  button.setAttribute("aria-controls", body.id);
-  const update = (): void => {
-    const open = !body.hidden;
-    button.setAttribute("aria-expanded", String(open));
-    button.textContent = open ? "閉じる" : "開く";
-    // 読み上げでは、どの要因の説明かも分かるようにする
-    button.setAttribute("aria-label", `${label}の説明を${open ? "閉じる" : "開く"}`);
-  };
-  button.addEventListener("click", () => {
-    body.hidden = !body.hidden;
-    update();
-  });
-  update();
-  return button;
+/** 1 つの要因の説明を開く／閉じる。 */
+function setOpen(item: Element, open: boolean): void {
+  const body = item.querySelector<HTMLElement>(".factor__body");
+  const toggle = item.querySelector<HTMLButtonElement>(".factor__toggle");
+  if (!body || !toggle) return;
+  body.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  item.closest(".result-view__details")?.dispatchEvent(new Event("factor-toggle"));
 }
 
+/** 「すべて開く／すべて閉じる」ボタン。全部開いているときだけ「すべて閉じる」になる。 */
+function createToggleAllButton(details: HTMLElement): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "factor-tools";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "factor-tools__all";
+  const allOpen = (): boolean =>
+    Array.from(details.querySelectorAll<HTMLElement>(".factor__body")).every((b) => !b.hidden);
+  const update = (): void => {
+    button.textContent = allOpen() ? "すべて閉じる" : "すべて開く";
+  };
+  button.addEventListener("click", () => {
+    const open = !allOpen();
+    details.querySelectorAll(".factor").forEach((item) => setOpen(item, open));
+  });
+  details.addEventListener("factor-toggle", update);
+  update();
+  wrap.appendChild(button);
+  return wrap;
+}
 // ============================================================
 // タイプの見出し
 // ============================================================
@@ -498,23 +522,30 @@ export function createResultView(
         detailsTitle.className = "result-view__section-title";
         detailsTitle.textContent = "要因の詳しい説明";
         detailsContainer.appendChild(detailsTitle);
-        detailsContainer.appendChild(
-          buildFactorDetails(circles, result.topFactorId, new Set(typeFactorIds), result.factors)
-        );
+        const factorList = buildFactorDetails(circles, result.topFactorId, new Set(typeFactorIds), result.factors);
+        detailsContainer.appendChild(factorList);
+        detailsContainer.insertBefore(createToggleAllButton(detailsContainer), factorList);
         root.appendChild(detailsContainer);
       }
 
-      // 事後アンケートへの導線。
+      // 次の画面への導線。タイプがあれば「次の一歩」の画面へ、無ければ (全部0点など) 事後アンケートへ。
+      const typeId = display.typeId;
+      const toNextAction = typeId !== null && (deps.canShowNextAction?.(typeId) ?? false);
+      deps.onTypeDecided?.(typeId);
       const next = document.createElement("div");
       next.className = "result-view__actions";
       const nextNote = document.createElement("p");
       nextNote.className = "result-view__actions-note";
-      nextNote.textContent = "最後に、事後アンケート（約1分）にご協力ください。";
+      nextNote.textContent = toNextAction
+        ? "結果をふまえて、次の一歩を考えてみましょう。"
+        : "最後に、事後アンケート（約1分）にご協力ください。";
       const nextButton = document.createElement("button");
       nextButton.type = "button";
       nextButton.className = "result-view__next";
-      nextButton.textContent = "事後アンケートへ進む";
-      nextButton.addEventListener("click", () => navigateToPostSurvey());
+      nextButton.textContent = toNextAction ? "次へ進む" : "事後アンケートへ進む";
+      nextButton.addEventListener("click", () =>
+        toNextAction && typeId !== null ? deps.navigateToNextAction?.(typeId) : navigateToPostSurvey()
+      );
       next.append(nextNote, nextButton);
       root.appendChild(next);
 
