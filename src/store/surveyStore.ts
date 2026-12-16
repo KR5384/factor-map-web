@@ -2,8 +2,9 @@
  * アンケートの設問定義と入力チェック (事前 F-04 / 事後 F-14)
  *
  * 設問は Box「12_現状整理/事前事後アンケート案.md」(2026-11-11 改訂) に準拠する。
- *   事前: P0 頻度 / P1 説明できる / P2 つながりが分かる / P3 原因 (複数選択) / 年代 (任意)
- *   事後: A1 説明できる / A2 つながりが分かる / A3 当てはまる / A4 気づいた / 感想 (任意)
+ *   事前: P0 頻度 / P1 説明できる / P2 つながりが分かる / P4 次に何をしたらいいか分かる / P3 原因 (複数選択) / 年代 (任意)
+ *   事後: A1 説明できる / A2 つながりが分かる / A5 次に何をしたらいいか分かる / A3 当てはまる / A4 気づいた / 感想 (任意)
+ * P4・A5 は 2026-12 に追加した事前・事後共通の設問。既存の番号をずらさないよう末尾の番号にし、表示は P2・A2 の直後に置く。
  * B群 (比較群) は結果を見る前に事後アンケートに答えるため A3・A4 を聞かない。
  */
 
@@ -19,7 +20,7 @@ export interface Option<T> {
 }
 
 // 5段階 (値 1〜5。5 が肯定)。答えやすいよう肯定 (5) を上に並べる。値の意味は変えない。
-// 質問文に合わせて言葉を変える (P1・A1 は「できる」、P2・A2 は「わかる」、A3・A4 は「そう思う」)。
+// 質問文に合わせて言葉を変える (P1・A1 は「できる」、P2・A2・P4・A5 は「わかる」、A3・A4 は「そう思う」)。
 
 /** P1・A1 説明できる */
 export const EXPLAIN_OPTIONS: Option<number>[] = [
@@ -30,7 +31,7 @@ export const EXPLAIN_OPTIONS: Option<number>[] = [
   { value: 1, label: "まったくできない" },
 ];
 
-/** P2・A2 つながりが分かる */
+/** P2・A2 つながりが分かる / P4・A5 次に何をしたらいいか分かる */
 export const UNDERSTAND_OPTIONS: Option<number>[] = [
   { value: 5, label: "よくわかる" },
   { value: 4, label: "ややわかる" },
@@ -95,21 +96,23 @@ export interface PreSurveyInput {
   frequency?: number;
   explain?: number;
   relation?: number;
+  nextStep?: number;
   causes: number[];
   ageGroup?: string;
 }
 
-export type PreSurveyField = "frequency" | "explain" | "relation" | "causes" | "ageGroup";
+export type PreSurveyField = "frequency" | "explain" | "relation" | "nextStep" | "causes" | "ageGroup";
 
 export interface PostSurveyInput {
   explain?: number;
   relation?: number;
+  nextStep?: number;
   fit?: number;
   discovery?: number;
   comment?: string;
 }
 
-export type PostSurveyField = "explain" | "relation" | "fit" | "discovery" | "comment";
+export type PostSurveyField = "explain" | "relation" | "nextStep" | "fit" | "discovery" | "comment";
 
 export type Group = "A" | "B";
 
@@ -133,6 +136,7 @@ export function validatePreSurvey(input: PreSurveyInput): PreSurveyField[] {
   if (!isIn(input.frequency, FREQUENCY_OPTIONS)) invalid.push("frequency");
   if (!isValidScale(input.explain)) invalid.push("explain");
   if (!isValidScale(input.relation)) invalid.push("relation");
+  if (!isValidScale(input.nextStep)) invalid.push("nextStep");
   const causes = input.causes;
   const exclusive = causes.some((c) => c === CAUSE_NONE || c === CAUSE_UNKNOWN);
   if (
@@ -152,6 +156,7 @@ export function validatePostSurvey(input: PostSurveyInput, group: Group): PostSu
   const invalid: PostSurveyField[] = [];
   if (!isValidScale(input.explain)) invalid.push("explain");
   if (!isValidScale(input.relation)) invalid.push("relation");
+  if (!isValidScale(input.nextStep)) invalid.push("nextStep");
   if (group === "A") {
     if (!isValidScale(input.fit)) invalid.push("fit");
     if (!isValidScale(input.discovery)) invalid.push("discovery");

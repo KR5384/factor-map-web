@@ -1,7 +1,7 @@
 /**
  * PostSurveyView (事後アンケート画面 F-14)
  *
- * 設問は事前事後アンケート案 (2026-11-11 改訂) の A1〜A4＋感想。
+ * 設問は事前事後アンケート案 (2026-11-11 改訂) の A1〜A4＋感想と、2026-12 に追加した A5 (A2 の直後に表示)。
  * B群 (比較群) は結果を見る前に答えるので A3・A4 を表示しない。
  * 送信すると API-03 で保存され、完了画面へ進む。
  */
@@ -79,6 +79,13 @@ export function renderPostSurveyView(container: HTMLElement, options: PostSurvey
       name: "post-relation",
       options: UNDERSTAND_OPTIONS,
       onSelect: (v) => (input.relation = v),
+    }),
+    createRadioGroup({
+      field: "nextStep",
+      legend: "いま、自分のもやもやに対して、次に何をしたらいいか分かる",
+      name: "post-next-step",
+      options: UNDERSTAND_OPTIONS,
+      onSelect: (v) => (input.nextStep = v),
     })
   );
   if (group === "A") {
@@ -147,6 +154,7 @@ export function renderPostSurveyView(container: HTMLElement, options: PostSurvey
         diagnosisId: getDiagnosisId() ?? "",
         explain: input.explain as number,
         relation: input.relation as number,
+        nextStep: input.nextStep as number,
         fit: group === "A" ? input.fit : undefined,
         discovery: group === "A" ? input.discovery : undefined,
         comment: input.comment,

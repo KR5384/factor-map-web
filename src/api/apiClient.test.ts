@@ -111,6 +111,8 @@ describe("toViewField", () => {
     expect(toViewField("age_group")).toBe("ageGroup");
     expect(toViewField("post_fit")).toBe("fit");
     expect(toViewField("post_comment")).toBe("comment");
+    expect(toViewField("pre_next_step")).toBe("nextStep");
+    expect(toViewField("post_next_step")).toBe("nextStep");
     expect(toViewField(undefined)).toBeUndefined();
   });
 });
@@ -120,7 +122,7 @@ describe("postPreSurvey", () => {
 
   it("API仕様書どおりの本文で送り、診断IDを返す", async () => {
     const { fn, calls } = fakeFetch(201, ok);
-    const res = await client(fn).postPreSurvey({ frequency: 2, explain: 2, relation: 1, causes: [3, 9], ageGroup: "30s" });
+    const res = await client(fn).postPreSurvey({ frequency: 2, explain: 2, relation: 1, nextStep: 2, causes: [3, 9], ageGroup: "30s" });
     expect(res).toEqual({ ok: true, data: { diagnosisId: "d-1", group: "A", isTest: false } });
     expect(calls[0].url).toBe("https://api.example/api/v1/surveys/pre");
     expect(calls[0].body).toEqual({
@@ -130,6 +132,7 @@ describe("postPreSurvey", () => {
       pre_frequency: 2,
       pre_explain: 2,
       pre_relation: 1,
+      pre_next_step: 2,
       pre_causes: [3, 9],
       age_group: "30s",
     });
@@ -138,20 +141,20 @@ describe("postPreSurvey", () => {
 
   it("年代が未回答なら null を送る", async () => {
     const { fn, calls } = fakeFetch(201, ok);
-    await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, causes: [99] });
+    await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [99] });
     expect(calls[0].body.age_group).toBeNull();
   });
 
   it("テストモードなら X-Test-Mode: 1 を付ける", async () => {
     const { fn, calls } = fakeFetch(201, { ...ok, is_test: true });
-    const res = await client(fn, true).postPreSurvey({ frequency: 1, explain: 1, relation: 1, causes: [1] });
+    const res = await client(fn, true).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
     expect(calls[0].headers["X-Test-Mode"]).toBe("1");
     expect(res.ok && res.data.isTest).toBe(true);
   });
 
   it("400 のエラーを画面の項目名にして返す", async () => {
     const { fn } = fakeFetch(400, { error: { code: "VALIDATION_ERROR", message: "x", field: "pre_explain" } });
-    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 9, relation: 1, causes: [1] });
+    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 9, relation: 1, nextStep: 2, causes: [1] });
     expect(res).toEqual({ ok: false, error: { code: "VALIDATION_ERROR", message: "x", fields: ["explain"] } });
   });
 
@@ -159,7 +162,7 @@ describe("postPreSurvey", () => {
     const fn = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as FetchFn;
-    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, causes: [1] });
+    const res = await client(fn).postPreSurvey({ frequency: 1, explain: 1, relation: 1, nextStep: 2, causes: [1] });
     expect(!res.ok && res.error.code).toBe("NETWORK");
   });
 });
@@ -193,11 +196,12 @@ describe("postDiagnosis", () => {
 describe("postPostSurvey", () => {
   it("A群は A1〜A4 と感想を送る", async () => {
     const { fn, calls } = fakeFetch(200, { diagnosis_id: "d-1", status: "completed" });
-    const res = await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, fit: 5, discovery: 2, comment: "  よかった " });
+    const res = await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4, fit: 5, discovery: 2, comment: "  よかった " });
     expect(calls[0].body).toEqual({
       diagnosis_id: "d-1",
       post_explain: 4,
       post_relation: 3,
+      post_next_step: 4,
       post_fit: 5,
       post_discovery: 2,
       post_comment: "よかった",
@@ -207,7 +211,7 @@ describe("postPostSurvey", () => {
 
   it("B群は A3・A4 を送らず、空の感想は null", async () => {
     const { fn, calls } = fakeFetch(200, { diagnosis_id: "d-1", status: "completed" });
-    await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, comment: "   " });
-    expect(calls[0].body).toEqual({ diagnosis_id: "d-1", post_explain: 4, post_relation: 3, post_comment: null });
+    await client(fn).postPostSurvey({ diagnosisId: "d-1", explain: 4, relation: 3, nextStep: 4, comment: "   " });
+    expect(calls[0].body).toEqual({ diagnosis_id: "d-1", post_explain: 4, post_relation: 3, post_next_step: 4, post_comment: null });
   });
 });

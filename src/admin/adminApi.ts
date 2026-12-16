@@ -29,6 +29,8 @@ export interface PrePost {
   post_explain: number | null;
   pre_relation: number | null;
   post_relation: number | null;
+  pre_next_step: number | null;
+  post_next_step: number | null;
 }
 
 /** 1 項目分の事前・事後の比較 (事前・事後の両方に答えた同じ人どうし) */
@@ -54,7 +56,7 @@ export interface PairedItem {
   post_dist: number[];
 }
 
-export type PairedKey = "explain" | "relation";
+export type PairedKey = "explain" | "relation" | "next_step";
 export type PairedGroup = "all" | "A" | "B";
 
 type PairedBrief = Pick<PairedItem, "n" | "pre_mean" | "post_mean" | "change_mean">;

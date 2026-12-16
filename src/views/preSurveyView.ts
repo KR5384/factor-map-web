@@ -1,7 +1,7 @@
 /**
  * PreSurveyView (事前アンケート画面 F-03 / F-04)
  *
- * 設問は事前事後アンケート案 (2026-11-11 改訂) の P0〜P3＋年代。
+ * 設問は事前事後アンケート案 (2026-11-11 改訂) の P0〜P3＋年代と、2026-12 に追加した P4 (P2 の直後に表示)。
  * 送信すると API-01 で利用同意と回答が保存され、診断ID・群・テストモードかが返る。
  * 成功したら onSuccess で診断IDなどを呼び出し側へ渡し、質問画面へ進む。
  */
@@ -92,6 +92,13 @@ export function createPreSurveyView(container: HTMLElement, deps: PreSurveyViewD
         options: UNDERSTAND_OPTIONS,
         onSelect: (v) => (input.relation = v),
       }),
+      createRadioGroup({
+        field: "nextStep",
+        legend: "いま、自分のもやもやに対して、次に何をしたらいいか分かる",
+        name: "pre-next-step",
+        options: UNDERSTAND_OPTIONS,
+        onSelect: (v) => (input.nextStep = v),
+      }),
       createCheckboxGroup({
         field: "causes",
         legend: "いまのもやもやの原因として、近いものをすべて選んでください",
@@ -149,6 +156,7 @@ export function createPreSurveyView(container: HTMLElement, deps: PreSurveyViewD
           frequency: input.frequency as number,
           explain: input.explain as number,
           relation: input.relation as number,
+          nextStep: input.nextStep as number,
           causes: input.causes,
           ageGroup: input.ageGroup,
         });

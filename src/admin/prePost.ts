@@ -1,7 +1,8 @@
 /**
  * 管理画面「事前 ⇔ 事後の比較」。
  *
- * 事前・事後の両方に答えた同じ人どうしで、P1/A1「説明できる」と P2/A2「つながりが分かる」を比べる。
+ * 事前・事後の両方に答えた同じ人どうしで、P1/A1「説明できる」、P2/A2「つながりが分かる」、
+ * P4/A5「次に何をしたらいいか分かる」(2026-12 追加) を比べる。
  *   - 平均の変化 (95% 信頼区間)・効果量・上がった/変わらない/下がった人の割合
  *   - 同じ人の事前・事後の分布、変化の幅の分布、事前 × 事後のクロス表
  *   - A群 (結果を見てから答える) と B群 (見る前に答える) の比較、年代別
@@ -11,10 +12,27 @@ import type { PairedBlock, PairedGroup, PairedItem, PairedKey } from "./adminApi
 import { barList, el, fmtInt, fmtPct, heatmap, stackedBars, type Level, type Tooltip } from "./charts";
 import { AGE_OPTIONS, EXPLAIN_OPTIONS, UNDERSTAND_OPTIONS, type Option } from "@/store/surveyStore";
 
-const ITEMS: { key: PairedKey; title: string; options: Option<number>[] }[] = [
-  { key: "explain", title: "もやもやを説明できる（P1 → A1）", options: EXPLAIN_OPTIONS },
-  { key: "relation", title: "要因のつながりが分かる（P2 → A2）", options: UNDERSTAND_OPTIONS },
+type ItemDef = { key: PairedKey; title: string; short: string; options: Option<number>[] };
+
+const ITEMS: ItemDef[] = [
+  { key: "explain", title: "もやもやを説明できる（P1 → A1）", short: "説明できる", options: EXPLAIN_OPTIONS },
+  { key: "relation", title: "要因のつながりが分かる（P2 → A2）", short: "つながりが分かる", options: UNDERSTAND_OPTIONS },
+  // 2026-12 追加。追加前の回答は含まれないので、人数は上の 2 項目より少なくなる
+  {
+    key: "next_step",
+    title: "次に何をしたらいいか分かる（P4 → A5）",
+    short: "次に何をしたらいいか分かる",
+    options: UNDERSTAND_OPTIONS,
+  },
 ];
+
+/**
+ * API が返した項目だけを表示する。
+ * web を先にデプロイして API がまだ next_step を返さない間も、管理画面が落ちないようにするため。
+ */
+export function availableItems(detail: Record<PairedGroup, PairedBlock>): ItemDef[] {
+  return ITEMS.filter((item) => detail.all.items[item.key] !== undefined);
+}
 
 const GROUPS: { key: PairedGroup; label: string }[] = [
   { key: "all", label: "全体" },
@@ -73,10 +91,11 @@ export function prePostSection(
     );
   }
 
-  for (const item of ITEMS) wrap.appendChild(itemBlock(item, block.items[item.key], tooltip));
+  const items = availableItems(detail);
+  for (const item of items) wrap.appendChild(itemBlock(item, block.items[item.key], tooltip));
 
-  if (hasB && detail.A.n > 0 && detail.B.n > 0) wrap.appendChild(groupComparison(detail));
-  wrap.appendChild(byAge(block));
+  if (hasB && detail.A.n > 0 && detail.B.n > 0) wrap.appendChild(groupComparison(detail, items));
+  wrap.appendChild(byAge(block, items));
   return wrap;
 }
 
@@ -103,7 +122,7 @@ function groupSwitcher(
 
 // ------------------------------------------------------------ 1 項目分
 function itemBlock(
-  def: (typeof ITEMS)[number],
+  def: ItemDef,
   it: PairedItem,
   tooltip: Tooltip,
 ): HTMLElement {
@@ -190,7 +209,7 @@ function itemBlock(
 }
 
 // ------------------------------------------------------------ A群 × B群
-function groupComparison(detail: Record<PairedGroup, PairedBlock>): HTMLElement {
+function groupComparison(detail: Record<PairedGroup, PairedBlock>, items: ItemDef[]): HTMLElement {
   const box = el("section", "pp-item");
   box.appendChild(el("h3", "pp-item__title", "A群とB群の比較"));
   box.appendChild(
@@ -205,13 +224,13 @@ function groupComparison(detail: Record<PairedGroup, PairedBlock>): HTMLElement 
   for (const h of ["項目", "A群の変化", "B群の変化", "差（A − B）"]) head.appendChild(el("th", undefined, h));
   table.appendChild(el("thead")).appendChild(head);
   const body = el("tbody");
-  for (const item of ITEMS) {
+  for (const item of items) {
     const a = detail.A.items[item.key];
     const b = detail.B.items[item.key];
     const diff = a.change_mean !== null && b.change_mean !== null ? Math.round((a.change_mean - b.change_mean) * 100) / 100 : null;
     const tr = el("tr");
     tr.append(
-      el("th", undefined, item.title.replace(/（.*）/, "")),
+      el("th", undefined, item.short),
       el("td", `num ${deltaClass(a.change_mean)}`, `${deltaText(a.change_mean)}（${fmtInt(a.n)}人）`),
       el("td", `num ${deltaClass(b.change_mean)}`, `${deltaText(b.change_mean)}（${fmtInt(b.n)}人）`),
       el("td", `num ${deltaClass(diff)}`, deltaText(diff)),
@@ -226,12 +245,12 @@ function groupComparison(detail: Record<PairedGroup, PairedBlock>): HTMLElement 
 }
 
 // ------------------------------------------------------------ 年代別
-function byAge(block: PairedBlock): HTMLElement {
+function byAge(block: PairedBlock, items: ItemDef[]): HTMLElement {
   const box = el("section", "pp-item");
   box.appendChild(el("h3", "pp-item__title", "年代別の変化"));
   const table = el("table", "data-table");
   const head = el("tr");
-  for (const h of ["年代", "人数", "説明できる（事前 → 事後）", "変化", "つながりが分かる（事前 → 事後）", "変化"]) {
+  for (const h of ["年代", "人数", ...items.flatMap((item) => [`${item.short}（事前 → 事後）`, "変化"])]) {
     head.appendChild(el("th", undefined, h));
   }
   table.appendChild(el("thead")).appendChild(head);
@@ -240,7 +259,7 @@ function byAge(block: PairedBlock): HTMLElement {
     const label = AGE_OPTIONS.find((o) => o.value === row.age_group)?.label ?? "未選択";
     const tr = el("tr");
     tr.append(el("th", undefined, label), el("td", "num", fmtInt(row.explain.n)));
-    for (const key of ["explain", "relation"] as const) {
+    for (const { key } of items) {
       const r = row[key];
       tr.append(
         el("td", "num", r.n ? `${r.pre_mean?.toFixed(2)} → ${r.post_mean?.toFixed(2)}` : "—"),

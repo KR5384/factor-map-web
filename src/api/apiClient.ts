@@ -39,6 +39,7 @@ export interface PreSurveyRequest {
   frequency: number;
   explain: number;
   relation: number;
+  nextStep: number;
   causes: number[];
   ageGroup?: string;
 }
@@ -141,6 +142,7 @@ export interface PostSurveyRequest {
   diagnosisId: string;
   explain: number;
   relation: number;
+  nextStep: number;
   /** A群のみ */
   fit?: number;
   /** A群のみ */
@@ -173,6 +175,8 @@ export function toViewField(apiField: string | undefined): string | undefined {
   if (!apiField) return undefined;
   const special: Record<string, string> = {
     pre_frequency: "frequency",
+    pre_next_step: "nextStep",
+    post_next_step: "nextStep",
     pre_causes: "causes",
     age_group: "ageGroup",
     post_fit: "fit",
@@ -255,6 +259,7 @@ class ApiClientImpl implements ApiClient {
         pre_frequency: req.frequency,
         pre_explain: req.explain,
         pre_relation: req.relation,
+        pre_next_step: req.nextStep,
         pre_causes: req.causes,
         age_group: req.ageGroup ?? null,
       },
@@ -308,6 +313,7 @@ class ApiClientImpl implements ApiClient {
       diagnosis_id: req.diagnosisId,
       post_explain: req.explain,
       post_relation: req.relation,
+      post_next_step: req.nextStep,
       post_comment: req.comment?.trim() ? req.comment.trim() : null,
     };
     if (req.fit !== undefined) body.post_fit = req.fit;
