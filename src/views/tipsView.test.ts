@@ -184,7 +184,7 @@ describe("renderTipsView", () => {
     const container = document.createElement("div");
     const record = renderTipsView(container, { map: null, selectedCauses: [1], labelOf, onNext: () => {} });
     expect(record).toEqual({ variant: "no_data", snapshotAt: undefined });
-    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelector(".tips-map")).toBeNull();
     expect(container.querySelector(".tips-view__message")?.textContent).toContain("自分では選ばなかった");
   });
 });

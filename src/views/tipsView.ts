@@ -405,6 +405,28 @@ function buildTable(map: HiddenMapResponse, selected: ReadonlySet<number>, label
   return details;
 }
 
+/** 画面の上段に出す「Tips」の札 (電球アイコン＋Tips＋ひとこと)。 */
+function buildTipsTag(): HTMLElement {
+  const tag = document.createElement("p");
+  tag.className = "tips-view__tag";
+
+  const icon = document.createElementNS(SVG_NS, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("class", "tips-view__tag-icon");
+  icon.setAttribute("aria-hidden", "true");
+  svgEl("path", { d: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" }, icon);
+
+  const label = document.createElement("span");
+  label.className = "tips-view__tag-label";
+  label.textContent = "Tips";
+  const sub = document.createElement("span");
+  sub.className = "tips-view__tag-sub";
+  sub.textContent = "結果の前に、ちょっとひと息";
+
+  tag.append(icon, label, sub);
+  return tag;
+}
+
 /** Tips 画面を描き、何を見せたかを返す。 */
 export function renderTipsView(container: HTMLElement, deps: TipsViewDeps): TipsRecord {
   const { map, selectedCauses, labelOf, onNext } = deps;
@@ -416,10 +438,7 @@ export function renderTipsView(container: HTMLElement, deps: TipsViewDeps): Tips
   root.className = "view tips-view";
   root.setAttribute("aria-labelledby", "tips-view-title");
 
-  const tag = document.createElement("p");
-  tag.className = "tips-view__tag";
-  tag.textContent = `${TIPS_AFTER_QUESTION}問すべて答えました`;
-  root.appendChild(tag);
+  root.appendChild(buildTipsTag());
 
   const title = document.createElement("h1");
   title.id = "tips-view-title";
@@ -495,7 +514,7 @@ export function renderTipsLoading(container: HTMLElement): void {
   p.className = "tips-view__lead";
   p.setAttribute("role", "status");
   p.textContent = "みんなの結果を読み込んでいます…";
-  root.append(title, p);
+  root.append(buildTipsTag(), title, p);
   container.replaceChildren(root);
   focusViewHeading(container);
 }

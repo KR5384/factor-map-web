@@ -1528,14 +1528,35 @@ button:disabled:hover {
   --c-tips-zone-aware: #e9f2f0;
 }
 .tips-view__tag {
-  display: inline-block;
-  margin: 0 0 0.6em;
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: var(--c-primary-soft);
-  color: var(--c-primary-hover);
-  font-size: 0.8rem;
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 0.8em;
+  padding: 8px 12px;
+  border-left: 4px solid var(--c-tips-mine);
+  border-radius: 8px;
+  background: #fdf3e8;
+  color: #7a3d0a; /* #fdf3e8 地に 7:1 以上 */
+  font-size: 0.85rem;
+}
+.tips-view__tag-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: #ffd37a;
+  stroke: #7a3d0a;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tips-view__tag-label {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.tips-view__tag-sub {
+  padding-left: 8px;
+  border-left: 1px solid #e8c9a8;
+  font-weight: 500;
 }
 .tips-view__lead {
   color: var(--c-text-muted);
